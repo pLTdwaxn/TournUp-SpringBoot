@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.flywaydb.core.Flyway
+import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.endsWith
 import org.hamcrest.Matchers.matchesPattern
 import org.mockito.Mockito.verifyNoInteractions
@@ -153,26 +154,58 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
         mvc.perform(get(canonicalPath).with(manager())).andExpect(status().isOk)
             .andExpect(header().doesNotExist("Location"))
             .andExpect(jsonPath("$.description").value("Updated"))
-        mvc.perform(get("/api/tournaments/$oldId/").with(manager())).andExpect(status().isOk)
-            .andExpect(jsonPath("$.item.id").value("$newSlug-$nanoId")).andExpect(jsonPath("$.manifest").exists())
     }
 
     @Test
-    fun `season binds a public parent and both APIs read the same record`() {
+    fun `season binds a public parent and can be searched by tournament and name`() {
         val parent = tournament()
         val child = season(parent)
         assertEquals(parent["id"].asString(), child["tournamentId"].asString())
         assertTrue(!child.has("tournament"))
         mvc.perform(get("/api/data/seasons/${child["id"].asString()}").with(manager()))
             .andExpect(status().isOk).andExpect(jsonPath("$.fromYear").value(2027))
-        mvc.perform(get("/api/seasons/${child["id"].asString()}/").with(manager()))
-            .andExpect(status().isOk).andExpect(jsonPath("$.item.id").value(child["id"].asString()))
-            .andExpect(jsonPath("$.item.tournamentId").value(parent["id"].asString()))
         mvc.perform(get("/api/data/seasons/search/by-tournament").param("nanoId", parent["nanoId"].asString()).with(manager()))
             .andExpect(status().isOk).andExpect(jsonPath("$._embedded.seasons[0].id").value(child["id"].asString()))
         mvc.perform(get("/api/data/seasons/search/by-tournament-and-name")
             .param("nanoId", parent["nanoId"].asString()).param("q", "2027").with(manager()))
             .andExpect(status().isOk).andExpect(jsonPath("$._embedded.seasons[0].id").value(child["id"].asString()))
+    }
+
+    @Test
+    fun `legacy CRUD form lookup and catalogue routes are retired`() {
+        val tournament = tournament()
+        val season = season(tournament)
+        val tournamentPath = "/api/tournaments/${tournament["id"].asString()}/"
+        for (path in listOf("/api/tournaments/", tournamentPath, "${tournamentPath}seasons/", "/api/tournaments/lookup/",
+            "/api/seasons/", "/api/seasons/${season["id"].asString()}/edit/", "/api/seasons/create/", "/api/ui/resources/")) {
+            mvc.perform(get(path).with(manager())).andExpect(status().isNotFound)
+        }
+        mvc.perform(post("/api/seasons/").with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isNotFound)
+    }
+
+    @Test
+    fun `managers can still get season naming context for the selected tournament`() {
+        val parent = tournament()
+        season(parent, "2027 S3")
+        season(parent, "2027 S1")
+        season(parent, "2028 S1", fromYear = 2028)
+        season(tournament(), "2027 S2")
+        val path = "/api/seasons/naming-context/"
+        val staleLocator = "old-tournament-${parent["nanoId"].asString()}"
+        for (role in listOf("ROLE_SUPER_ADMIN", "ROLE_CLUB_MANAGER", "ROLE_TOURNAMENT_MANAGER")) {
+            mvc.perform(get(path).param("tournamentId", staleLocator).with(manager(principal.copy(authorities = setOf(role)))))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.tournamentId").value(parent["id"].asString()))
+                .andExpect(jsonPath("$.existingNamesByYear.2027").value(contains("2027 S1", "2027 S3")))
+                .andExpect(jsonPath("$.existingNamesByYear.2028").value(contains("2028 S1")))
+        }
+        val reader = manager(principal.copy(authorities = setOf("ROLE_PLAYER")))
+        mvc.perform(get(path).param("tournamentId", staleLocator).with(reader)).andExpect(status().isForbidden)
+        mvc.perform(head(path).param("tournamentId", staleLocator).with(reader)).andExpect(status().isForbidden)
+        mvc.perform(get(path).with(manager())).andExpect(status().isBadRequest)
+        mvc.perform(get(path).param("tournamentId", "invalid").with(manager())).andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.errors.tournamentId[0]").value("Expected a slug-nanoID resource identifier"))
     }
 
     @Test
@@ -221,13 +254,25 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
             .andExpect(status().isConflict)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.errors.slug[0]").value("A tournament with this slug already exists"))
-        season(parent)
+        val first = season(parent)
         mvc.perform(post("/api/data/seasons").with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content("""{"name":"2027 S1","slug":"different","fromYear":2027,"tournament":"${parent["id"].asString()}"}"""))
             .andExpect(status().isConflict)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.errors.name[0]").value("A season with this name already exists in this tournament"))
         season(tournament()) // The same name is still allowed in another tournament.
+
+        val other = tournament()
+        mvc.perform(patch("/api/data/tournaments/${other["id"].asString()}").with(manager()).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("""{"slug":"${parent["slug"].asString()}"}"""))
+            .andExpect(status().isConflict).andExpect(jsonPath("$.errors.slug[0]").exists())
+        val second = season(parent, "2027 S2")
+        val secondPath = "/api/data/seasons/${second["id"].asString()}"
+        mvc.perform(patch(secondPath).with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"name":"${first["name"].asString()}"}"""))
+            .andExpect(status().isConflict).andExpect(jsonPath("$.errors.name[0]").exists())
+        mvc.perform(get(secondPath).with(manager())).andExpect(status().isOk)
+            .andExpect(jsonPath("$.name").value("2027 S2"))
     }
 
     @Test
@@ -263,6 +308,8 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
             whenever(tenantDataSource.forTenant(other.tenantId)).thenReturn(otherDataSource)
             val locator = first["id"].asString()
             mvc.perform(get("/api/data/tournaments/$locator").with(manager(other))).andExpect(status().isNotFound)
+            mvc.perform(get("/api/seasons/naming-context/").param("tournamentId", locator).with(manager(other)))
+                .andExpect(status().isNotFound).andExpect(jsonPath("$.detail").value("Tournament not found"))
             mvc.perform(get("/api/data/tournaments/old-${first["nanoId"].asString()}").with(manager(other)))
                 .andExpect(status().isNotFound).andExpect(header().doesNotExist("Location"))
             mvc.perform(post("/api/data/seasons").with(manager(other)).with(csrf()).contentType(MediaType.APPLICATION_JSON)

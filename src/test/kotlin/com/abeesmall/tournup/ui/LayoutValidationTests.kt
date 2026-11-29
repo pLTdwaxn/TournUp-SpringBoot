@@ -1,15 +1,16 @@
 package com.abeesmall.tournup.ui
 
-import com.abeesmall.tournup.manifest.tournamentResourceDefinition
-import com.abeesmall.tournup.support.UiTestSupport
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import org.junit.jupiter.api.extension.RegisterExtension
 
 class LayoutValidationTests {
-    @RegisterExtension
-    @JvmField
-    val ui = UiTestSupport()
+    private val tournamentFieldTypes = mapOf(
+        "name" to UiDataType.STRING,
+        "slug" to UiDataType.STRING,
+        "description" to UiDataType.STRING,
+        "participantType" to UiDataType.ENUM,
+    )
+    private val requiredTournamentFields = setOf("name", "slug")
 
     @Test
     fun `reference form fields require a record select widget`() {
@@ -61,7 +62,7 @@ class LayoutValidationTests {
             setOf("unknownField", "madeUpField"),
             unknownLayoutFieldIds(
                 definition,
-                ui.manifests.fields(tournamentResourceDefinition()).keys,
+                tournamentFieldTypes.keys,
             ),
         )
     }
@@ -91,8 +92,7 @@ class LayoutValidationTests {
             setOf("name", "participantType"),
             incompatibleWidgetFieldIds(
                 definition,
-                ui.manifests.fields(tournamentResourceDefinition())
-                    .mapValues { it.value.dataType }
+                tournamentFieldTypes,
             ),
         )
     }
@@ -116,13 +116,9 @@ class LayoutValidationTests {
             ),
         )
 
-        val requiredWithoutDefaults = ui.manifests.fields(tournamentResourceDefinition())
-            .filterValues { it.required && it.defaultValue == null }
-            .keys
-
         assertEquals(
             setOf("slug"),
-            omittedRequiredFieldIds(definition, requiredWithoutDefaults),
+            omittedRequiredFieldIds(definition, requiredTournamentFields),
         )
     }
 
@@ -191,12 +187,10 @@ class LayoutValidationTests {
                 "orphan" to FieldPresentation("Orphan", UiWidget.TEXT),
             ),
         )
-        val catalogue = ui.manifests.fields(tournamentResourceDefinition())
-
         val report = validateLayoutDefinition(
             definition,
-            catalogue.mapValues { it.value.dataType },
-            catalogue.filterValues { it.required && it.defaultValue == null }.keys,
+            tournamentFieldTypes,
+            requiredTournamentFields,
         )
 
         assertEquals(
@@ -230,14 +224,10 @@ class LayoutValidationTests {
                 "orphan" to FieldPresentation("Orphan", UiWidget.DISPLAY),
             ),
         )
-        val catalogue = ui.manifests.fields(tournamentResourceDefinition())
-
         val report = validateLayoutDefinition(
             definition,
-            catalogue.mapValues { it.value.dataType },
-            catalogue.filterValues {
-                it.required && it.defaultValue == null
-            }.keys,
+            tournamentFieldTypes,
+            requiredTournamentFields,
         )
 
         assertEquals(

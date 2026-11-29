@@ -13,7 +13,6 @@ import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import java.util.UUID
 import com.abeesmall.tournup.model.ResourceIdentifiers
-import com.abeesmall.tournup.dto.season.SeasonYearDeserializer
 import com.abeesmall.tournup.validation.ResourceName
 import com.abeesmall.tournup.validation.ResourceSlug
 import com.fasterxml.jackson.annotation.JsonIgnore
@@ -63,7 +62,6 @@ class Season {
     var slug: String = ""
 
     @field:NotNull(message = "From year is required")
-    // TODO: Move this reusable deserializer out of the legacy DTO package when retiring that contract.
     @field:JsonDeserialize(using = SeasonYearDeserializer::class)
     @Column(name = "from_year", nullable = false)
     var fromYear: Int? = null
@@ -95,7 +93,7 @@ class Season {
     @get:JsonProperty(value = "id", access = JsonProperty.Access.READ_ONLY)
     val locator: String get() = ResourceIdentifiers.locator(slug, nanoId)
 
-    // Keep the Kotlin name distinct from derived queries ending in TournamentId (the parent's UUID).
+    // Keep the Kotlin name distinct from the naming-context query on the parent's UUID.
     @get:JsonProperty(value = "tournamentId", access = JsonProperty.Access.READ_ONLY)
     val tournamentLocator: String? get() = if (this::tournament.isInitialized) tournament.locator else null
 }

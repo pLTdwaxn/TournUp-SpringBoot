@@ -2,7 +2,6 @@ package com.abeesmall.tournup.repository.season
 
 import com.abeesmall.tournup.TestcontainersConfiguration
 import com.abeesmall.tournup.model.season.Season
-import com.abeesmall.tournup.service.LookupQuery
 import com.abeesmall.tournup.model.tournament.Tournament
 import com.abeesmall.tournup.repository.audit.LatestAuditReader
 import com.abeesmall.tournup.repository.tournament.TournamentRepository
@@ -10,7 +9,6 @@ import jakarta.persistence.EntityManager
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -70,10 +68,8 @@ class SeasonRepositoryTests {
         val prefix = "lookup-${UUID.randomUUID()}"
         val expected = seasons.saveAndFlush(newSeason(parent, name = "$prefix A", slug = "lookup-a"))
         seasons.saveAndFlush(newSeason(other, name = "$prefix B", slug = "lookup-b"))
-        val query = LookupQuery.parse("season:${parent.id}", prefix, 20, null)
-        val result = query.response(seasons.lookup(query.pattern, query.afterName, query.afterId, parent.id, query.pageable))
-        assertEquals(listOf(expected.locator), result.items.map { it.id })
-        assertNull(result.nextCursor)
+        val result = seasons.findByTournament_NanoIdAndNameContainingIgnoreCase(parent.nanoId, prefix, PageRequest.of(0, 20))
+        assertEquals(listOf(expected.id), result.content.map { it.id })
     }
 
     @Test
@@ -148,7 +144,7 @@ class SeasonRepositoryTests {
     }
 
     @Test
-    fun `creation queries include only the requested tournament`() {
+    fun `naming context query includes only the requested tournament`() {
         val tournament = newTournament()
         val other = newTournament()
         val later = seasons.saveAndFlush(newSeason(tournament, fromYear = 2027))
@@ -163,9 +159,6 @@ class SeasonRepositoryTests {
             seasons.findAllByTournamentIdOrderByFromYearAscNameAsc(tournament.id)
                 .map { it.id },
         )
-        assertTrue(seasons.existsByTournamentIdAndName(tournament.id, earlier.name))
-        assertFalse(seasons.existsByTournamentIdAndName(tournament.id, "Other season"))
-        assertFalse(seasons.existsByTournamentIdAndName(other.id, earlier.name))
     }
 
     @Test
@@ -182,34 +175,17 @@ class SeasonRepositoryTests {
             Sort.Order.desc("fromYear"), Sort.Order.asc("name"), Sort.Order.asc("id"),
         )
 
-        val firstPage = seasons.findAllByTournamentId(tournament.id, PageRequest.of(0, 1, sort))
-        val secondPage = seasons.findAllByTournamentId(tournament.id, PageRequest.of(1, 1, sort))
+        val firstPage = seasons.findByTournament_NanoId(tournament.nanoId, PageRequest.of(0, 1, sort))
+        val secondPage = seasons.findByTournament_NanoId(tournament.nanoId, PageRequest.of(1, 1, sort))
 
         assertEquals(listOf(later.id), firstPage.content.map { it.id })
         assertEquals(listOf(earlier.id), secondPage.content.map { it.id })
         assertEquals(2L, firstPage.totalElements)
         assertEquals(2L, secondPage.totalElements)
         assertEquals(2, firstPage.totalPages)
-        val missing = seasons.findAllByTournamentId(UUID.randomUUID(), PageRequest.of(0, 1, sort))
+        val missing = seasons.findByTournament_NanoId("0000", PageRequest.of(0, 1, sort))
         assertTrue(missing.isEmpty)
         assertEquals(0L, missing.totalElements)
-    }
-
-    @Test
-    fun `update conflict checks exclude only this season within its tournament`() {
-        val tournament = newTournament()
-        val other = newTournament()
-        val current = seasons.saveAndFlush(newSeason(tournament))
-        val sibling = seasons.saveAndFlush(
-            newSeason(tournament, name = "2026 S2", slug = "2026-s2", fromYear = 2027),
-        )
-        val unrelated = seasons.saveAndFlush(
-            newSeason(other, name = "2027 S1", slug = "2027-s1", fromYear = 2027),
-        )
-
-        assertFalse(seasons.existsByTournamentIdAndNameAndIdNot(tournament.id, current.name, current.id))
-        assertTrue(seasons.existsByTournamentIdAndNameAndIdNot(tournament.id, sibling.name, current.id))
-        assertFalse(seasons.existsByTournamentIdAndNameAndIdNot(tournament.id, unrelated.name, current.id))
     }
 
     @Test

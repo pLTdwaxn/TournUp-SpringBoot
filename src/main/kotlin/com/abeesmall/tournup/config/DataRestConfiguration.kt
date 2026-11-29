@@ -1,6 +1,7 @@
 package com.abeesmall.tournup.config
 
 import com.abeesmall.tournup.model.ResourceIdentifiers
+import com.abeesmall.tournup.security.resourceManagerRoles
 import jakarta.persistence.Column
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Modifier
@@ -33,7 +34,7 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint
 import org.springframework.security.web.context.SecurityContextRepository
 import org.springframework.web.servlet.config.annotation.CorsRegistry
 
-/** Separate, explicitly opted-in repository API. Existing controller routes retain their chain. */
+/** Repository API for explicitly opted-in resources. */
 @Configuration(proxyBeanMethods = false)
 class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : RepositoryRestConfigurer {
     override fun configureRepositoryRestConfiguration(config: RepositoryRestConfiguration, cors: CorsRegistry) {
@@ -161,7 +162,7 @@ class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : Repo
             // An exported repository still needs to declare save/delete methods to expose writes.
             for (method in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
                 requests.requestMatchers(method, "/**")
-                    .hasAnyRole("SUPER_ADMIN", "CLUB_MANAGER", "TOURNAMENT_MANAGER")
+                    .hasAnyRole(*resourceManagerRoles)
             }
             requests.anyRequest().denyAll()
         }

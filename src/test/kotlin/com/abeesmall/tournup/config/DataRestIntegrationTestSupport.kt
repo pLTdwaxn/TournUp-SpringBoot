@@ -59,9 +59,9 @@ abstract class DataRestIntegrationTestSupport {
             .andExpect(status().isCreated).andReturn().response.contentAsString)
     }
 
-    protected fun season(parent: JsonNode, name: String = "2027 S1"): JsonNode = mapper.readTree(
+    protected fun season(parent: JsonNode, name: String = "2027 S1", fromYear: Int = 2027): JsonNode = mapper.readTree(
         mvc.perform(post("/api/data/seasons").with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-            .content("""{"name":"$name","slug":"2027-s1","fromYear":2027,"tournament":"${parent["id"].asString()}"}"""))
+            .content("""{"name":"$name","slug":"$fromYear-s1","fromYear":$fromYear,"tournament":"${parent["id"].asString()}"}"""))
             .andExpect { assertEquals(201, it.response.status, it.resolvedException?.stackTraceToString()) }
             .andReturn().response.contentAsString,
     )

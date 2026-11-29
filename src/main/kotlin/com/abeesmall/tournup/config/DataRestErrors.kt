@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException
 
 class DataRestFieldException(val errors: Map<String, List<String>>) : RuntimeException("Invalid resource input")
 
-/** Keep native repository write failures consistent without changing the legacy controllers' advice. */
+/** Translate native repository errors into API problem details. */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(basePackages = ["org.springframework.data.rest.webmvc"])
 class DataRestErrors {

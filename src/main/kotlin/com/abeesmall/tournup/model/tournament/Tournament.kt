@@ -70,7 +70,7 @@ class Tournament {
     var nanoId: String = ResourceIdentifiers.nanoId()
         protected set
 
-    // Keep the existing Kotlin construction API; Jackson uses the explicit no-argument constructor.
+    // Jackson uses the no-argument constructor to keep generated IDs server-controlled.
     @JsonCreator(mode = JsonCreator.Mode.DISABLED)
     constructor(
         id: UUID = ResourceIdentifiers.uuidV7(),

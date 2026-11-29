@@ -2,7 +2,6 @@ package com.abeesmall.tournup.security
 
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.web.SecurityFilterChain
@@ -13,8 +12,9 @@ import org.springframework.security.web.authentication.session.SessionAuthentica
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository
 import org.springframework.security.web.context.SecurityContextRepository
 
+internal val resourceManagerRoles = arrayOf("SUPER_ADMIN", "CLUB_MANAGER", "TOURNAMENT_MANAGER")
+
 @Configuration(proxyBeanMethods = false)
-@Import(ResourceAuthorization::class)
 class SecurityConfiguration {
 
     @Bean
@@ -36,6 +36,7 @@ class SecurityConfiguration {
                     "/api/auth/csrf/",
                     "/api/auth/login/",
                 ).permitAll()
+                .requestMatchers("/api/seasons/naming-context/").hasAnyRole(*resourceManagerRoles)
                 .anyRequest().authenticated()
         }
 

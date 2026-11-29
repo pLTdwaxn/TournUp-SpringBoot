@@ -4,17 +4,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import tools.jackson.databind.json.JsonMapper
 
-class UiManifestTests {
+class LayoutDefinitionTests {
     private val mapper = JsonMapper.builder().build()
 
     @Test
-    fun `contract enums use their wire values`() {
+    fun `saved layout field types and widgets keep their wire values`() {
         assertEquals("\"reference\"", mapper.writeValueAsString(UiDataType.REFERENCE))
         assertEquals("\"record-select\"", mapper.writeValueAsString(UiWidget.RECORD_SELECT))
-        assertEquals(
-            "\"create\"",
-            mapper.writeValueAsString(UiOperation.CREATE),
-        )
         assertEquals(
             "\"form\"",
             mapper.writeValueAsString(UiLayoutType.FORM),
@@ -37,12 +33,11 @@ class UiManifestTests {
                 .map { it.stringValue() }
                 .toList(),
         )
-        assertEquals("\"list\"", mapper.writeValueAsString(UiOperation.LIST))
         assertEquals("\"display\"", mapper.writeValueAsString(UiWidget.DISPLAY))
     }
 
     @Test
-    fun `season form enums use agreed wire values`() {
+    fun `numeric fields keep their wire values`() {
         assertEquals(
             "\"integer\"",
             mapper.writeValueAsString(UiDataType.INTEGER),
@@ -50,10 +45,6 @@ class UiManifestTests {
         assertEquals(
             "\"number\"",
             mapper.writeValueAsString(UiWidget.NUMBER),
-        )
-        assertEquals(
-            "\"season-name-from-year\"",
-            mapper.writeValueAsString(UiBehaviourType.SEASON_NAME_FROM_YEAR),
         )
     }
 }

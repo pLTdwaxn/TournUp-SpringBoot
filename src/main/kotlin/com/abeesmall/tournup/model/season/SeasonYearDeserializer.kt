@@ -1,4 +1,4 @@
-package com.abeesmall.tournup.dto.season
+package com.abeesmall.tournup.model.season
 
 import tools.jackson.core.JsonParser
 import tools.jackson.core.JsonToken
