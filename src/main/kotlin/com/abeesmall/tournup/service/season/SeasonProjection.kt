@@ -10,5 +10,5 @@ internal fun Season.toData(): SeasonData = SeasonData(
     tournamentId = com.abeesmall.tournup.model.ResourceIdentifiers.locator(tournament.slug, tournament.nanoId),
     name = name,
     slug = slug,
-    fromYear = fromYear,
+    fromYear = requireNotNull(fromYear),
 )

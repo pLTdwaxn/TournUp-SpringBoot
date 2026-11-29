@@ -55,7 +55,7 @@ class SeasonService(
         return SeasonNamingContext(
             tournamentId = tournament.locator,
             existingNamesByYear = existing.groupBy(
-                keySelector = { it.fromYear },
+                keySelector = { requireNotNull(it.fromYear) },
                 valueTransform = { it.name },
             ),
         )

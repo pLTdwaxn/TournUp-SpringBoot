@@ -45,6 +45,7 @@ dependencyLocking {
 dependencies {
     implementation("com.aventrix.jnanoid:jnanoid:2.0.0")
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.springframework.boot:spring-boot-starter-data-rest")
 	implementation("org.hibernate.orm:hibernate-envers")
 	implementation("org.springframework.boot:spring-boot-starter-flyway")
 	implementation("org.springframework.boot:spring-boot-starter-security")
