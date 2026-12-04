@@ -59,17 +59,20 @@ fun main() {
 
             connection.prepareStatement(
                 """
-                INSERT INTO public.tournaments (
-                    id, slug, name, description,
-                    handicap_mode, participation_mode, participant_type, nano_id
+                WITH inserted AS (
+                    INSERT INTO public.tournaments (id, slug, name, description, nano_id)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT (slug) DO NOTHING
+                    RETURNING id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (slug) DO NOTHING
+                INSERT INTO public.tournament_settings (
+                    tournament_id, handicap_mode, participation_mode, participant_type
+                )
+                SELECT id, ?, ?, ? FROM inserted
                 """.trimIndent(),
             ).use { statement ->
                 for (n in candidates) {
                     statement.setObject(1, ResourceIdentifiers.uuidV7())
-                    statement.setString(8, ResourceIdentifiers.nanoId())
                     statement.setString(2, dummySlug(n))
                     statement.setString(
                         3,
@@ -79,18 +82,19 @@ fun main() {
                         4,
                         if (n % 5 == 0) null else "Dummy tournament for local development.",
                     )
+                    statement.setString(5, ResourceIdentifiers.nanoId())
                     statement.setString(
-                        5,
+                        6,
                         HandicapMode.entries[(n - 1) % HandicapMode.entries.size].name,
                     )
                     statement.setString(
-                        6,
+                        7,
                         ParticipationMode.entries[
                             ((n - 1) / 2) % ParticipationMode.entries.size
                         ].name,
                     )
                     statement.setString(
-                        7,
+                        8,
                         ParticipantType.entries[(n - 1) % ParticipantType.entries.size].name,
                     )
                     statement.addBatch()

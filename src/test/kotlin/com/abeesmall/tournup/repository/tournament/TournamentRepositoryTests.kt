@@ -1,11 +1,18 @@
 package com.abeesmall.tournup.repository.tournament
 
 import com.abeesmall.tournup.TestcontainersConfiguration
+import com.abeesmall.tournup.model.tournament.HandicapMode
+import com.abeesmall.tournup.model.tournament.ParticipantType
+import com.abeesmall.tournup.model.tournament.ParticipationMode
 import com.abeesmall.tournup.model.tournament.Tournament
+import com.abeesmall.tournup.model.tournament.TournamentSettings
 import java.util.UUID
 import jakarta.persistence.EntityManager
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import org.flywaydb.core.Flyway
+import org.hibernate.envers.AuditReaderFactory
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
@@ -13,6 +20,9 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.context.annotation.Import
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 
 @DataJpaTest
 @AutoConfigureTestDatabase(
@@ -97,6 +107,68 @@ class TournamentRepositoryTests {
             }
         } finally {
             dataSource.connection.use { it.createStatement().use { sql -> sql.execute("DROP SCHEMA IF EXISTS $schema CASCADE") } }
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun `settings migration preserves current and historic values after the rounds migration`() {
+        val schema = "settings_test_" + UUID.randomUUID().toString().replace("-", "")
+        val flyway = Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+        val jdbc = JdbcTemplate(dataSource)
+        val id = UUID.randomUUID()
+        try {
+            flyway.target("9").load().migrate()
+            jdbc.update("""
+                INSERT INTO $schema.tournaments (id, slug, name, nano_id, handicap_mode, participation_mode, participant_type)
+                VALUES (?, 'open', 'Open', 'BCDF', 'CARRY_FORWARD', 'REGISTRATION', 'TEAM')
+            """.trimIndent(), id)
+            jdbc.update("INSERT INTO $schema.audit_revisions (id, timestamp_ms) VALUES (7, 1)")
+            jdbc.update("""
+                INSERT INTO $schema.tournaments_audit (id, rev, revtype, handicap_mode, participation_mode, participant_type)
+                VALUES (?, 7, 0, 'RESET_EACH_SEASON', 'WALK_IN', 'PLAYER')
+            """.trimIndent(), id)
+
+            flyway.target("10").load().migrate()
+
+            val fields = "handicap_mode, participation_mode, participant_type"
+            assertEquals(listOf("CARRY_FORWARD", "REGISTRATION", "TEAM"), jdbc.queryForMap(
+                "SELECT $fields FROM $schema.tournament_settings WHERE tournament_id = ?", id,
+            ).values.toList())
+            assertEquals(listOf("RESET_EACH_SEASON", "WALK_IN", "PLAYER"), jdbc.queryForMap(
+                "SELECT $fields FROM $schema.tournament_settings_audit WHERE tournament_id = ? AND rev = 7", id,
+            ).values.toList())
+            assertEquals("Open", jdbc.queryForObject("SELECT name FROM $schema.tournaments WHERE id = ?", String::class.java, id))
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM $schema.tournaments_audit WHERE id = ?", Int::class.java, id))
+        } finally {
+            jdbc.execute("DROP SCHEMA IF EXISTS $schema CASCADE")
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun `settings are optional and tracked in their own audit history`() {
+        val factory = entityManager.entityManagerFactory
+        val tournament = Tournament(slug = "settings-${UUID.randomUUID()}", name = "Open")
+        factory.runInTransaction { manager -> manager.persist(tournament) }
+        factory.runInTransaction { manager ->
+            assertNull(manager.find(TournamentSettings::class.java, tournament.id))
+            val settings = TournamentSettings(manager.getReference(Tournament::class.java, tournament.id)).apply {
+                handicapMode = HandicapMode.CARRY_FORWARD
+                participationMode = ParticipationMode.REGISTRATION
+                participantType = ParticipantType.TEAM
+            }
+            manager.persist(settings)
+        }
+        factory.runInTransaction { manager ->
+            val settings = assertNotNull(manager.find(TournamentSettings::class.java, tournament.id))
+            assertEquals(tournament.id, settings.tournament.id)
+            val audit = AuditReaderFactory.get(manager)
+            val revisions = audit.getRevisions(TournamentSettings::class.java, tournament.id)
+            val snapshot = audit.find(TournamentSettings::class.java, tournament.id, revisions.single())
+            assertEquals(HandicapMode.CARRY_FORWARD, snapshot.handicapMode)
+            assertEquals(ParticipationMode.REGISTRATION, snapshot.participationMode)
+            assertEquals(ParticipantType.TEAM, snapshot.participantType)
         }
     }
 

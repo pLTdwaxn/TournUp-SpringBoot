@@ -112,15 +112,15 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
     }
 
     @Test
-    fun `tournament create protects identity validates input and preserves enum defaults`() {
+    fun `tournament create protects identity validates input and omits extension fields`() {
         val slug = "test-${UUID.randomUUID()}"
         mvc.perform(post("/api/data/tournaments").with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content("""{"id":"client-supplied","nanoId":"client-supplied","name":"Open","slug":"$slug"}"""))
             .andExpect(status().isCreated).andExpect(jsonPath("$.id").value(org.hamcrest.Matchers.startsWith("$slug-")))
             .andExpect(jsonPath("$.nanoId").value(org.hamcrest.Matchers.matchesPattern("[23456789BCDFGHJKLMNPQRSTVWXYZ]{4}")))
-            .andExpect(jsonPath("$.participantType").value("PLAYER"))
-            .andExpect(jsonPath("$.participationMode").value("WALK_IN"))
-            .andExpect(jsonPath("$.handicapMode").value("NO_HANDICAP"))
+            .andExpect(jsonPath("$.participantType").doesNotExist())
+            .andExpect(jsonPath("$.participationMode").doesNotExist())
+            .andExpect(jsonPath("$.handicapMode").doesNotExist())
         mvc.perform(post("/api/data/tournaments").with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content("""{"name":" ","slug":"INVALID"}"""))
             .andExpect(status().isBadRequest).andExpect(jsonPath("$.errors.name").exists()).andExpect(jsonPath("$.errors.slug").exists())
@@ -133,9 +133,9 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
         val nanoId = entity["nanoId"].asString()
         val newSlug = "renamed-${UUID.randomUUID()}"
         mvc.perform(put("/api/data/tournaments/$oldId").queryParam("nanoId", "ignored").with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-            .content("""{"name":"Renamed","slug":"$newSlug","nanoId":"client-supplied","id":"client-supplied","participantType":"TEAM"}"""))
+            .content("""{"name":"Renamed","slug":"$newSlug","nanoId":"client-supplied","id":"client-supplied"}"""))
             .andExpect(status().isOk).andExpect(jsonPath("$.id").value("$newSlug-$nanoId"))
-            .andExpect(jsonPath("$.nanoId").value(nanoId)).andExpect(jsonPath("$.participantType").value("TEAM"))
+            .andExpect(jsonPath("$.nanoId").value(nanoId))
         mvc.perform(patch("/api/data/tournaments/$oldId").with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content("""{"description":"Updated"}"""))
             .andExpect(status().isOk).andExpect(jsonPath("$.id").value("$newSlug-$nanoId"))

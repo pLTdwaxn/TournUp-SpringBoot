@@ -2,8 +2,6 @@ package com.abeesmall.tournup.config
 
 import com.abeesmall.tournup.model.ResourceIdentifiers
 import com.abeesmall.tournup.model.season.Season
-import com.abeesmall.tournup.model.tournament.HandicapMode
-import com.abeesmall.tournup.model.tournament.ParticipantType
 import com.abeesmall.tournup.model.tournament.Tournament
 import jakarta.validation.Validation
 import kotlin.test.assertEquals
@@ -18,12 +16,10 @@ class ResourceEntityBindingTests {
     private val mapper = JsonMapper.builder().addModule(KotlinModule.Builder().build()).build()
 
     @Test
-    fun `tournament JSON construction generates protected identity and keeps enum defaults`() {
+    fun `tournament JSON construction generates protected identity`() {
         val entity = mapper.readValue("""{"id":"client-supplied","nanoId":"client-supplied","name":"Open","slug":"open"}""", Tournament::class.java)
         assertEquals(7, entity.id.version())
         assertTrue(entity.nanoId.matches(Regex(ResourceIdentifiers.NANO_ID_PATTERN)))
-        assertEquals(ParticipantType.PLAYER, entity.participantType)
-        assertEquals(HandicapMode.NO_HANDICAP, entity.handicapMode)
         val json = mapper.readTree(mapper.writeValueAsString(entity))
         assertEquals(entity.locator, json["id"].asString())
         assertFalse(json.has("locator"))
