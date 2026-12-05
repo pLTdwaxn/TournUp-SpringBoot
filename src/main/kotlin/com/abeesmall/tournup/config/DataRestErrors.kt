@@ -49,6 +49,7 @@ class DataRestErrors {
                 .firstOrNull()?.constraintName.orEmpty()
             val (field, message) = when {
                 constraint == "tournaments_slug_unique" -> "slug" to "A tournament with this slug already exists"
+                constraint == "players_username_key" -> "username" to "A player with this username already exists"
                 constraint == "seasons_tournament_name_unique" ->
                     "name" to "A season with this name already exists in this tournament"
                 constraint.contains("nano_id") -> "nanoId" to "NanoID is already in use. Try again with a new NanoID."

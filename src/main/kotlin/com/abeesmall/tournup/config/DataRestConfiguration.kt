@@ -1,6 +1,7 @@
 package com.abeesmall.tournup.config
 
 import com.abeesmall.tournup.model.ResourceIdentifiers
+import com.abeesmall.tournup.repository.PublicId
 import com.abeesmall.tournup.security.resourceManagerRoles
 import jakarta.persistence.Column
 import java.lang.reflect.InvocationTargetException
@@ -34,6 +35,9 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint
 import org.springframework.security.web.context.SecurityContextRepository
 import org.springframework.web.servlet.config.annotation.CorsRegistry
 
+internal fun Repositories.publicIdProperty(type: Class<*>): String? =
+    getRepositoryInformationFor(type).orElse(null)?.repositoryInterface?.getAnnotation(PublicId::class.java)?.value
+
 /** Repository API for explicitly opted-in resources. */
 @Configuration(proxyBeanMethods = false)
 class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : RepositoryRestConfigurer {
@@ -51,7 +55,6 @@ class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : Repo
         configurePublicIdentifiers(config)
     }
 
-    /** Apply the same public-identity convention to every explicitly exported repository. */
     @Suppress("UNCHECKED_CAST")
     private fun configurePublicIdentifiers(config: RepositoryRestConfiguration) {
         val repositories = Repositories(beanFactory)
@@ -60,33 +63,34 @@ class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : Repo
             val repositoryType = information.repositoryInterface
             val exposure = AnnotatedElementUtils.findMergedAnnotation(repositoryType, RepositoryRestResource::class.java)
             val exported = exposure?.exported == true
-            val slugProperty = BeanUtils.getPropertyDescriptor(domainType, "slug")
-            val nanoIdProperty = BeanUtils.getPropertyDescriptor(domainType, "nanoId")
+            val publicId = repositoryType.getAnnotation(PublicId::class.java)?.value
+            val lookupProperty = publicId ?: "nanoId"
+            val lookupGetter = BeanUtils.getPropertyDescriptor(domainType, lookupProperty)?.readMethod
+            val slug = if (publicId == null) BeanUtils.getPropertyDescriptor(domainType, "slug")?.readMethod else null
             // Private repositories can supply reference values without exposing their HTTP API.
-            if (!exported && (slugProperty == null || nanoIdProperty == null)) continue
-            val slug = requireNotNull(slugProperty?.readMethod) {
-                "${domainType.simpleName}: exported web resources require a readable slug"
+            if (!exported && publicId == null && (slug == null || lookupGetter == null)) continue
+            val getter = requireNotNull(lookupGetter) {
+                "${domainType.simpleName}: public identity requires a readable $lookupProperty"
             }
-            val nanoId = requireNotNull(nanoIdProperty?.readMethod) {
-                "${domainType.simpleName}: exported web resources require a readable nanoId"
+            require(getter.returnType == String::class.java && (publicId != null || slug?.returnType == String::class.java)) {
+                "${domainType.simpleName}: public identity requires a String $lookupProperty" +
+                    if (publicId == null) " and a String slug" else ""
             }
-            require(slug.returnType == String::class.java && nanoId.returnType == String::class.java) {
-                "${domainType.simpleName}: slug and nanoId must be strings"
-            }
+            val finderName = "findBy${lookupProperty.replaceFirstChar(Char::uppercaseChar)}"
             val finder = repositoryType.methods.singleOrNull {
-                it.name == "findByNanoId" && it.parameterTypes.contentEquals(arrayOf(String::class.java))
-            } ?: error("${repositoryType.simpleName}: declare findByNanoId(nanoId: String)")
+                it.name == finderName && it.parameterTypes.contentEquals(arrayOf(String::class.java))
+            } ?: error("${repositoryType.simpleName}: declare $finderName($lookupProperty: String)")
             val identifierMapping = Converter<Any, String> { entity ->
                 // Spring probes this converter with a proxy returning null to discover the lookup property.
-                // Record nanoId and return an unused placeholder for that probe only.
-                val suffix = nanoId.invoke(entity) as String? ?: return@Converter ""
-                ResourceIdentifiers.locator(slug.invoke(entity) as String, suffix)
+                val value = getter.invoke(entity) as String? ?: return@Converter ""
+                if (slug == null) value else ResourceIdentifiers.locator(slug.invoke(entity) as String, value)
             }
             config.withEntityLookup()
                 .forLookupRepository<Any, String, Repository<Any, *>>(repositoryType as Class<Repository<Any, *>>)
                 .withIdMapping(identifierMapping)
                 .withLookup { repository, locator ->
-                    val result = ResourceIdentifiers.nanoId(locator)?.let { id ->
+                    val lookupValue = if (publicId == null) ResourceIdentifiers.nanoId(locator) else locator
+                    val result = lookupValue?.let { id ->
                         try {
                             finder.invoke(repository, id)
                         } catch (failure: InvocationTargetException) {
@@ -95,7 +99,7 @@ class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : Repo
                     }
                     val found = if (result is Optional<*>) result else Optional.ofNullable(result)
                     val entity = found.orElseThrow { ResponseStatusException(HttpStatus.NOT_FOUND, "${domainType.simpleName} not found") }
-                    if (exported) redirectStaleItemRead(config.basePath.toString(), locator) {
+                    if (exported && publicId == null) redirectStaleItemRead(config.basePath.toString(), locator) {
                         requireNotNull(identifierMapping.convert(entity))
                     }
                     found
@@ -117,8 +121,9 @@ class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : Repo
             val updates = itemMethods.contains(HttpMethod.PUT) || itemMethods.contains(HttpMethod.PATCH)
             if (!creates && !updates) return@forEach
 
-            val entity = repositories.getObject().getPersistentEntity(resource.domainType)
-            if (creates) validateCreateNanoId(entity)
+            val available = repositories.getObject()
+            val entity = available.getPersistentEntity(resource.domainType)
+            if (creates && available.publicIdProperty(resource.domainType) == null) validateCreateNanoId(entity)
             if (updates) validateUpdateId(entity)
         }
     }

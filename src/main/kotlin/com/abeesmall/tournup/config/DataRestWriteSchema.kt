@@ -8,6 +8,7 @@ import jakarta.persistence.metamodel.Attribute.PersistentAttributeType.ONE_TO_ON
 import jakarta.validation.Validator
 import jakarta.validation.constraints.NotNull
 import java.lang.reflect.AnnotatedElement
+import org.springframework.data.repository.support.Repositories
 import org.springframework.data.rest.core.config.RepositoryRestConfiguration
 import org.springframework.data.rest.core.mapping.ResourceMappings
 import org.springframework.data.rest.webmvc.BasePathAwareController
@@ -27,8 +28,9 @@ class DataRestWriteSchema(
     private val rest: RepositoryRestConfiguration,
     private val mapper: JsonMapper,
     private val validator: Validator,
+    private val repositories: Repositories,
 ) {
-    data class Schema(val relationships: Map<String, Relationship>)
+    data class Schema(val relationships: Map<String, Relationship>, val requiresNanoId: Boolean)
     data class Relationship(val resource: String, val valueField: String?, val create: Create, val edit: Edit)
     data class Create(val required: Boolean)
     data class Edit(val writable: Boolean)
@@ -71,6 +73,7 @@ class DataRestWriteSchema(
                 edit = Edit(member.allowsDataRestUpdate()),
             )
         }.toMap()
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(Schema(relationships))
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+            .body(Schema(relationships, requiresNanoId = repositories.publicIdProperty(type) == null))
     }
 }

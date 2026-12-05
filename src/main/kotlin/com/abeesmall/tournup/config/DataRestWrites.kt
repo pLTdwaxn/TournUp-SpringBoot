@@ -49,12 +49,14 @@ class DataRestWrites(
         val request = (RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes)?.request ?: return
         if (request.method != "POST") return
         val candidate = request.getParameterValues("nanoId") ?: return
+        val repositories = Repositories(beanFactory)
+        if (repositories.publicIdProperty(entity.javaClass) != null) return
         val nanoId = candidate.singleOrNull()?.takeIf(nanoIdPattern::matches)
             ?: throw DataRestFieldException(mapOf(
                 "nanoId" to listOf("Provide one NanoID of four characters from ${ResourceIdentifiers.NANO_ID_ALPHABET}"),
             ))
 
-        val metadata = Repositories(beanFactory).getPersistentEntity(entity.javaClass)
+        val metadata = repositories.getPersistentEntity(entity.javaClass)
         val property = metadata.getRequiredPersistentProperty("nanoId")
         val accessor = metadata.getPropertyAccessor(entity)
         accessor.setProperty(property, nanoId)

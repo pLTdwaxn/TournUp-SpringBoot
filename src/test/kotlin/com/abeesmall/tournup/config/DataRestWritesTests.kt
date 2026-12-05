@@ -26,6 +26,7 @@ import org.mockito.Mockito.`when` as whenever
 import org.springframework.beans.factory.support.DefaultListableBeanFactory
 import org.springframework.data.repository.support.RepositoryInvoker
 import org.springframework.data.repository.support.RepositoryInvokerFactory
+import org.springframework.data.repository.support.Repositories
 import org.springframework.data.rest.core.Path
 import org.springframework.data.rest.core.config.RepositoryRestConfiguration
 import org.springframework.data.rest.core.mapping.ResourceMappings
@@ -129,7 +130,7 @@ class DataRestWritesTests {
         whenever(config.isLookupType(ExampleParent::class.java)).thenReturn(true)
         Validation.buildDefaultValidatorFactory().use { factory ->
             val schema = assertNotNull(
-                DataRestWriteSchema(entities, mappings, config, JsonMapper.builder().build(), factory.validator)
+                DataRestWriteSchema(entities, mappings, config, JsonMapper.builder().build(), factory.validator, Repositories(beans))
                     .schema("examples").body,
             )
             assertTrue(schema.relationships.getValue("movableParent").create.required)
