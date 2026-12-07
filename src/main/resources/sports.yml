@@ -1,0 +1,6 @@
+tournup:
+  sports:
+    catalogue:
+      - name: Pool
+      - name: Snooker
+      - name: Table Tennis

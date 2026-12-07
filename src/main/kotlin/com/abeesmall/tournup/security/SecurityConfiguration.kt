@@ -4,6 +4,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpStatus
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.core.Authentication
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.HttpStatusEntryPoint
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler
@@ -13,6 +14,10 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.SecurityContextRepository
 
 internal val resourceManagerRoles = arrayOf("SUPER_ADMIN", "CLUB_MANAGER", "TOURNAMENT_MANAGER")
+private val clubManagerAuthorities = setOf("ROLE_SUPER_ADMIN", "ROLE_CLUB_MANAGER")
+
+internal fun Authentication.canManageClubSettings(): Boolean =
+    isAuthenticated && authorities.any { it.authority in clubManagerAuthorities }
 
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {

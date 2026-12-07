@@ -1,0 +1,8 @@
+tournup:
+  sports:
+    catalogue:
+      - name: Pool
+      - name: Indoor Badminton
+        code: badminton
+      - name: Pétanque Doubles
+      - name: Chess

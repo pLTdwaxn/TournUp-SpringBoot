@@ -1,7 +1,9 @@
 package com.abeesmall.tournup.config
 
+import com.abeesmall.tournup.controller.club.CLUB_SETTINGS_PATH
 import com.abeesmall.tournup.model.ResourceIdentifiers
 import com.abeesmall.tournup.repository.PublicId
+import com.abeesmall.tournup.security.canManageClubSettings
 import com.abeesmall.tournup.security.resourceManagerRoles
 import jakarta.persistence.Column
 import java.lang.reflect.InvocationTargetException
@@ -28,6 +30,7 @@ import org.springframework.data.rest.core.mapping.ResourceType.ITEM
 import org.springframework.data.rest.webmvc.config.RepositoryRestConfigurer
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
+import org.springframework.security.authorization.AuthorizationDecision
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.web.SecurityFilterChain
@@ -157,8 +160,13 @@ class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : Repo
     fun dataRestSecurityFilterChain(
         http: HttpSecurity,
         securityContextRepository: SecurityContextRepository,
+        clubSettings: ClubSettingResources,
     ): SecurityFilterChain {
-        http.securityMatcher("/api/data", "/api/data/**")
+        val clubPaths = listOf(CLUB_SETTINGS_PATH) + clubSettings.entries().flatMap {
+            listOfNotNull(it.selectionsPath, it.settingsPath)
+        }
+        val clubWriteRoutes = clubPaths.distinct().flatMap { listOf(it, "$it/**") }.toTypedArray()
+        http.securityMatcher("/api/data", "/api/data/**", *clubWriteRoutes)
         http.securityContext { it.securityContextRepository(securityContextRepository) }
         http.authorizeHttpRequests { requests ->
             for (method in listOf(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS)) {
@@ -166,6 +174,9 @@ class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : Repo
             }
             // An exported repository still needs to declare save/delete methods to expose writes.
             for (method in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
+                requests.requestMatchers(method, *clubWriteRoutes).access { authentication, _ ->
+                    AuthorizationDecision(authentication.get().canManageClubSettings())
+                }
                 requests.requestMatchers(method, "/**")
                     .hasAnyRole(*resourceManagerRoles)
             }

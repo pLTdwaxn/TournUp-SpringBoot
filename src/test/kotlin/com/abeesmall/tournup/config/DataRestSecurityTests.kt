@@ -7,6 +7,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when` as whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Bean
 import org.springframework.boot.test.context.TestComponent
@@ -108,6 +110,16 @@ class DataRestSecurityTests {
     }
 
     @Test
+    fun `registered resource and settings paths enforce the same write policy`() {
+        for (path in listOf("/api/data/sports/pool", "/api/club/sports-probe")) {
+            mvc.perform(request(HttpMethod.PUT, path).with(user("manager").roles("TOURNAMENT_MANAGER")).with(csrf()))
+                .andExpect(status().isForbidden)
+            mvc.perform(request(HttpMethod.PUT, path).with(user("manager").roles("CLUB_MANAGER")).with(csrf()))
+                .andExpect(status().isOk)
+        }
+    }
+
+    @Test
     fun `repository rules do not replace the legacy security chain`() {
         mvc.perform(request(HttpMethod.GET, "/api/health/")).andExpect(status().isOk)
         mvc.perform(request(HttpMethod.POST, "/legacy-probe").with(user("reader").roles("PLAYER")).with(csrf()))
@@ -120,12 +132,19 @@ class DataRestSecurityTests {
     @Import(DataRestConfiguration::class, SecurityConfiguration::class)
     class WebConfiguration {
         @Bean fun probeController() = ProbeController()
+
+        @Bean
+        fun clubSettingResources(): ClubSettingResources = mock(ClubSettingResources::class.java).also {
+            whenever(it.entries()).thenReturn(listOf(
+                ClubSettingResources.Entry("sports", "/api/data/sports", null, "/api/club/sports-probe"),
+            ))
+        }
     }
 
     @RestController
     @TestComponent
     class ProbeController {
-        @RequestMapping("/api/data", "/api/data/{*path}", "/api/health/", "/legacy-probe")
+        @RequestMapping("/api/data", "/api/data/{*path}", "/api/club/sports-probe", "/api/health/", "/legacy-probe")
         fun probe(authentication: Authentication?) =
             mapOf("tenantId" to (authentication?.principal as? AuthenticatedUser)?.tenantId?.toString())
     }

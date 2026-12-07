@@ -1,5 +1,6 @@
 package com.abeesmall.tournup.config
 
+import com.abeesmall.tournup.controller.sport.ClubSportSettingsController
 import jakarta.validation.ConstraintViolationException
 import java.sql.SQLException
 import org.springframework.core.Ordered
@@ -17,9 +18,9 @@ import org.springframework.web.server.ResponseStatusException
 
 class DataRestFieldException(val errors: Map<String, List<String>>) : RuntimeException("Invalid resource input")
 
-/** Translate native repository errors into API problem details. */
+/** Translate resource write errors into API problem details. */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(basePackages = ["org.springframework.data.rest.webmvc"])
+@RestControllerAdvice(basePackages = ["org.springframework.data.rest.webmvc"], assignableTypes = [ClubSportSettingsController::class])
 class DataRestErrors {
     @ExceptionHandler(DataRestCanonicalRedirect::class)
     internal fun canonicalRedirect(redirect: DataRestCanonicalRedirect): ResponseEntity<Void> =
@@ -50,6 +51,7 @@ class DataRestErrors {
             val (field, message) = when {
                 constraint == "tournaments_slug_unique" -> "slug" to "A tournament with this slug already exists"
                 constraint == "players_username_key" -> "username" to "A player with this username already exists"
+                constraint == "sports_code_key" -> "code" to "This sport is already set up for the club"
                 constraint == "seasons_tournament_name_unique" ->
                     "name" to "A season with this name already exists in this tournament"
                 constraint.contains("nano_id") -> "nanoId" to "NanoID is already in use. Try again with a new NanoID."
