@@ -1,5 +1,6 @@
 package com.abeesmall.tournup.config
 
+import com.abeesmall.tournup.controller.club.RegionalSettingsController
 import com.abeesmall.tournup.controller.sport.ClubSportSettingsController
 import jakarta.validation.ConstraintViolationException
 import java.sql.SQLException
@@ -20,7 +21,10 @@ class DataRestFieldException(val errors: Map<String, List<String>>) : RuntimeExc
 
 /** Translate resource write errors into API problem details. */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(basePackages = ["org.springframework.data.rest.webmvc"], assignableTypes = [ClubSportSettingsController::class])
+@RestControllerAdvice(
+    basePackages = ["org.springframework.data.rest.webmvc"],
+    assignableTypes = [ClubSportSettingsController::class, RegionalSettingsController::class],
+)
 class DataRestErrors {
     @ExceptionHandler(DataRestCanonicalRedirect::class)
     internal fun canonicalRedirect(redirect: DataRestCanonicalRedirect): ResponseEntity<Void> =

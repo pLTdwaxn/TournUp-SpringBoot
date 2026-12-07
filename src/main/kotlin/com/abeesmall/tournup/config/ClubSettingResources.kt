@@ -11,8 +11,14 @@ class ClubSettingResources(
     private val repositories: Repositories,
     private val mappings: ResourceMappings,
     private val rest: RepositoryRestConfiguration,
+    private val explicitEntries: List<Entry>,
 ) {
-    data class Entry(val section: String, val selectionsPath: String?, val cataloguePath: String?, val settingsPath: String?)
+    data class Entry(
+        val section: String,
+        val selectionsPath: String? = null,
+        val cataloguePath: String? = null,
+        val settingsPath: String? = null,
+    )
 
     fun entries(): List<Entry> = mappings.mapNotNull { mapping ->
         val repository = repositories.getRepositoryInformationFor(mapping.domainType).orElse(null)?.repositoryInterface
@@ -25,5 +31,5 @@ class ClubSettingResources(
             cataloguePath = setting.cataloguePath.takeIf(String::isNotBlank),
             settingsPath = settingsPath,
         )
-    }
+    } + explicitEntries
 }

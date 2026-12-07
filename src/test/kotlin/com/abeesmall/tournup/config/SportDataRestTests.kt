@@ -47,6 +47,8 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                 .andExpect(jsonPath("$.sports.catalogueHref").value("/api/data/sport-catalogue"))
                 .andExpect(jsonPath("$.sports.selectionsHref").value("/api/data/sports"))
                 .andExpect(jsonPath("$.sports.settingsHref").value("/api/club/settings/sports"))
+                .andExpect(jsonPath("$.sports.profileHref").value("/api/club/settings/profile/sports"))
+                .andExpect(jsonPath("$.sports.writeSchemaHref").value("/api/club/settings/write-schema/sports"))
                 .andExpect(jsonPath("$.sports.canEdit").value(canEdit))
                 .andExpect(jsonPath("$.tournaments").doesNotExist())
         }
@@ -58,6 +60,15 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
         val endpoint = "/api/club/settings/sports"
         val selection = """{"enabledCodes":["petanque-doubles","chess"]}"""
         val reader = principal.copy(authorities = setOf("ROLE_TOURNAMENT_MANAGER"))
+        mvc.perform(get("/api/club/settings/profile/sports").accept("application/schema+json").with(manager(reader)))
+            .andExpect(status().isOk).andExpect(content().contentTypeCompatibleWith("application/schema+json"))
+            .andExpect(jsonPath("$.properties.enabledCodes.type").value("array"))
+            .andExpect(jsonPath("$.properties.enabledCodes.uniqueItems").value(true))
+            .andExpect(jsonPath("$.properties.enabledCodes.items.oneOf[1].enum[0]").value("badminton"))
+            .andExpect(jsonPath("$.properties.enabledCodes.items.oneOf[1].title").value("Indoor Badminton"))
+        mvc.perform(get("/api/club/settings/write-schema/sports").with(manager(reader))).andExpect(status().isOk)
+            .andExpect(jsonPath("$.href").value(endpoint))
+            .andExpect(jsonPath("$.method").value("PUT"))
         mvc.perform(get(endpoint).with(manager(reader))).andExpect(status().isOk)
             .andExpect(jsonPath("$.sports[2].enabled").value(false))
         mvc.perform(put(endpoint).with(manager(reader)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(selection))
@@ -69,6 +80,8 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
             clubWrite(put(endpoint), selection).andExpect(status().isOk)
                 .andExpect(jsonPath("$.sports[2].enabled").value(true))
                 .andExpect(jsonPath("$.sports[3].enabled").value(true))
+                .andExpect(jsonPath("$.enabledCodes[0]").value("petanque-doubles"))
+                .andExpect(jsonPath("$.enabledCodes[1]").value("chess"))
         }
         val petanque = "/api/data/sports/petanque-doubles"
         mvc.perform(get(petanque).with(manager())).andExpect(status().isOk)
@@ -82,8 +95,10 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
         mvc.perform(get(endpoint).with(manager())).andExpect(status().isOk)
             .andExpect(jsonPath("$.sports[2].enabled").value(false))
             .andExpect(jsonPath("$.sports[3].enabled").value(true))
+            .andExpect(jsonPath("$.enabledCodes[0]").value("chess"))
         clubWrite(put(endpoint), """{"enabledCodes":[]}""").andExpect(status().isOk)
             .andExpect(jsonPath("$.sports[3].enabled").value(false))
+            .andExpect(jsonPath("$.enabledCodes").isEmpty)
     }
 
     @Test
