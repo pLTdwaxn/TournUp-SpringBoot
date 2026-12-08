@@ -64,12 +64,49 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
     }
 
     @Test
-    fun `the app catalogue describes the available settings apps and their ordered menus`() {
+    fun `the app catalogue describes the available apps and their ordered menus`() {
         mvc.perform(get("/api/apps")).andExpect(status().isUnauthorized)
         val player = principal.copy(authorities = setOf("ROLE_PLAYER"))
         val userSettings = """{"id":"user-settings","title":"User Settings","pages":[],"menu":{"sections":[]}}"""
+        val tournamentManager = """
+            {
+              "id": "tournament-manager",
+              "title": "Tournament Manager",
+              "pages": [{
+                "id": "schedule",
+                "label": "Schedule",
+                "type": "calendar",
+                "eventsHref": "/api/tournament-manager/schedule"
+              }, {
+                "id": "data-viewer",
+                "label": "Data Viewer",
+                "type": "data-viewer",
+                "resourcesHref": "/api/data"
+              }, {
+                "id": "player-ranking",
+                "label": "Player Ranking",
+                "type": "resource-list",
+                "resource": "players",
+                "collectionHref": "/api/data/players?sort=name,asc&sort=username,asc",
+                "labelField": "name"
+              }],
+              "menu": {"sections": [{
+                "id":"management","label":"Management","pageIds":["schedule","data-viewer","player-ranking"]
+              }]}
+            }
+        """.trimIndent()
         mvc.perform(get("/api/apps").with(manager(player))).andExpect(status().isOk)
-            .andExpect(content().json("""{"apps":[$userSettings]}""", JsonCompareMode.STRICT))
+            .andExpect(content().json("""{"apps":[$userSettings, $tournamentManager]}""", JsonCompareMode.STRICT))
+        val appsResponse = mvc.perform(get("/tournup/api/apps").contextPath("/tournup").with(manager(player)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.apps[1].pages[1].resourcesHref").value("/tournup/api/data"))
+            .andReturn().response.contentAsString
+        val playersHref = mapper.readTree(appsResponse)["apps"][1]["pages"][2]["collectionHref"].asString()
+        mvc.perform(get(URI.create(playersHref)).contextPath("/tournup").with(manager(player))).andExpect(status().isOk)
+            .andExpect(jsonPath("$.page.totalElements").isNumber)
+        mvc.perform(get("/tournup/api/data").contextPath("/tournup").with(manager(player))).andExpect(status().isOk)
+            .andExpect(jsonPath("$._links.matches.href").exists())
+            .andExpect(jsonPath("$._links.players.href").exists())
         mvc.perform(get("/api/apps").with(manager())).andExpect(status().isOk)
             .andExpect(content().json("""
                 {
@@ -86,7 +123,7 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                         {"id":"preferences","label":"Preferences","pageIds":["regional"]}
                       ]
                     }
-                  }]
+                  }, $tournamentManager]
                 }
             """.trimIndent(), JsonCompareMode.STRICT))
         mvc.perform(get("/api/club/settings").with(manager())).andExpect(status().isOk)

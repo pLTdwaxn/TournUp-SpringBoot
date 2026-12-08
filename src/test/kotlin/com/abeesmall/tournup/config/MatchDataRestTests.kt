@@ -192,6 +192,38 @@ class MatchDataRestTests : DataRestIntegrationTestSupport() {
         mvc.perform(delete("/api/data/players/$first").with(manager()).with(csrf())).andExpect(status().isNoContent)
     }
 
+    @Test
+    fun `the calendar returns matches in the requested local date range`() {
+        val path = "/api/tournament-manager/schedule"
+        val viewer = principal.copy(authorities = setOf("ROLE_PLAYER"))
+        val roundId = round()["id"].asString()
+        val alice = player("Alice")
+        val bob = player("Bob")
+        val later = create("matches", matchBody(roundId, alice, bob, "2027-08-17T13:45:10.123456"))["id"].asString()
+        val first = create("matches", matchBody(roundId, bob, alice, "2027-08-16T00:00:00"))["id"].asString()
+        create("matches", matchBody(roundId, bob, alice, "2027-08-15T23:59:59"))
+        create("matches", matchBody(roundId, alice, bob, "2027-08-18T00:00:00"))
+
+        val clubTimeZone = read(mvc.perform(get("/api/club/settings/regional").with(manager()))
+            .andExpect(status().isOk).andReturn().response.contentAsString)["timeZone"].asString()
+        mvc.perform(get(path).param("from", "2027-08-16").param("to", "2027-08-18"))
+            .andExpect(status().isUnauthorized)
+        mvc.perform(get(path).param("from", "2027-08-16").param("to", "2027-08-18").with(manager(viewer)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.timeZone").value(clubTimeZone))
+            .andExpect(jsonPath("$.events.length()").value(2))
+            .andExpect(jsonPath("$.events[0].dateTime").value("2027-08-16T00:00:00"))
+            .andExpect(jsonPath("$.events[0].title").value("Bob vs Alice"))
+            .andExpect(jsonPath("$.events[0].target.resource").value("matches"))
+            .andExpect(jsonPath("$.events[0].target.id").value(first))
+            .andExpect(jsonPath("$.events[1].dateTime").value("2027-08-17T13:45:10.123456"))
+            .andExpect(jsonPath("$.events[1].target.id").value(later))
+        mvc.perform(get(path).param("from", "2027-08-18").param("to", "2027-08-18").with(manager(viewer)))
+            .andExpect(status().isBadRequest)
+        mvc.perform(get(path).param("from", "2027-02-29").param("to", "2027-03-01").with(manager(viewer)))
+            .andExpect(status().isBadRequest)
+    }
+
     private fun round(): JsonNode {
         val seasonId = season(tournament())["id"].asString()
         val stageId = create("stages", """{"name":"Main","slug":"main","season":"$seasonId"}""")["id"].asString()
