@@ -31,10 +31,12 @@ import org.springframework.data.rest.webmvc.config.RepositoryRestConfigurer
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.security.authorization.AuthorizationDecision
+import org.springframework.security.authorization.AuthorizationManager
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.HttpStatusEntryPoint
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext
 import org.springframework.security.web.context.SecurityContextRepository
 import org.springframework.web.servlet.config.annotation.CorsRegistry
 
@@ -162,20 +164,25 @@ class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : Repo
         securityContextRepository: SecurityContextRepository,
         clubSettings: ClubSettingResources,
     ): SecurityFilterChain {
-        val clubPaths = listOf(CLUB_SETTINGS_PATH) + clubSettings.entries().flatMap {
-            listOfNotNull(it.selectionsPath, it.settingsPath)
+        val clubEntries = clubSettings.entries()
+        val clubPaths = listOf(CLUB_SETTINGS_PATH) + clubEntries.mapNotNull { it.settingsPath }
+        val clubRoutes = clubPaths.distinct().flatMap { listOf(it, "$it/**") }.toTypedArray()
+        val selectionRoutes = clubEntries.mapNotNull { it.selectionsPath }.distinct()
+            .flatMap { listOf(it, "$it/**") }.toTypedArray()
+        val clubAccess = AuthorizationManager<RequestAuthorizationContext> { authentication, _ ->
+            AuthorizationDecision(authentication.get().canManageClubSettings())
         }
-        val clubWriteRoutes = clubPaths.distinct().flatMap { listOf(it, "$it/**") }.toTypedArray()
-        http.securityMatcher("/api/data", "/api/data/**", *clubWriteRoutes)
+        http.securityMatcher("/api/data", "/api/data/**", *clubRoutes, *selectionRoutes)
         http.securityContext { it.securityContextRepository(securityContextRepository) }
         http.authorizeHttpRequests { requests ->
+            requests.requestMatchers(*clubRoutes).access(clubAccess)
             for (method in listOf(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS)) {
                 requests.requestMatchers(method, "/**").authenticated()
             }
             // An exported repository still needs to declare save/delete methods to expose writes.
             for (method in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
-                requests.requestMatchers(method, *clubWriteRoutes).access { authentication, _ ->
-                    AuthorizationDecision(authentication.get().canManageClubSettings())
+                if (selectionRoutes.isNotEmpty()) {
+                    requests.requestMatchers(method, *selectionRoutes).access(clubAccess)
                 }
                 requests.requestMatchers(method, "/**")
                     .hasAnyRole(*resourceManagerRoles)

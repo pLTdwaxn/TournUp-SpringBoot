@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
 import org.springframework.test.context.TestPropertySource
+import org.springframework.test.json.JsonCompareMode
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -26,22 +27,29 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 @TestPropertySource(properties = ["TOURNUP_SPORT_CATALOGUE=classpath:test-sports.yml"])
 class SportDataRestTests : DataRestIntegrationTestSupport() {
     @Test
-    fun `the API root links to the resource and club settings indexes`() {
+    fun `the API root links to club settings only for authorized users`() {
         mvc.perform(get("/api")).andExpect(status().isUnauthorized)
+        val reader = principal.copy(authorities = setOf("ROLE_TOURNAMENT_MANAGER"))
         for (contextPath in listOf("", "/tournup")) {
             mvc.perform(get("$contextPath/api").contextPath(contextPath).accept(MediaTypes.HAL_JSON).with(manager()))
                 .andExpect(status().isOk)
                 .andExpect(content().contentTypeCompatibleWith(MediaTypes.HAL_JSON))
                 .andExpect(jsonPath("$._links.self.href").value("$contextPath/api"))
+                .andExpect(jsonPath("$._links.apps.href").value("$contextPath/api/apps"))
                 .andExpect(jsonPath("$._links.resources.href").value("$contextPath/api/data"))
                 .andExpect(jsonPath("$._links['club-settings'].href").value("$contextPath/api/club/settings"))
+            mvc.perform(get("$contextPath/api").contextPath(contextPath).accept(MediaTypes.HAL_JSON).with(manager(reader)))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$._links.apps.href").value("$contextPath/api/apps"))
+                .andExpect(jsonPath("$._links['club-settings']").doesNotExist())
         }
         mvc.perform(get("/api/data").with(manager())).andExpect(status().isOk)
             .andExpect(jsonPath("$._links.tournaments.href").exists())
             .andExpect(jsonPath("$._links.sports.href").exists())
             .andExpect(jsonPath("$._links['club-settings']").doesNotExist())
         mvc.perform(get("/api/club/settings")).andExpect(status().isUnauthorized)
-        for ((role, canEdit) in listOf("CLUB_MANAGER" to true, "SUPER_ADMIN" to true, "TOURNAMENT_MANAGER" to false)) {
+        mvc.perform(get("/api/club/settings").with(manager(reader))).andExpect(status().isForbidden)
+        for (role in listOf("CLUB_MANAGER", "SUPER_ADMIN")) {
             val user = principal.copy(authorities = setOf("ROLE_$role"))
             mvc.perform(get("/api/club/settings").with(manager(user))).andExpect(status().isOk)
                 .andExpect(jsonPath("$.sports.catalogueHref").value("/api/data/sport-catalogue"))
@@ -49,10 +57,41 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                 .andExpect(jsonPath("$.sports.settingsHref").value("/api/club/settings/sports"))
                 .andExpect(jsonPath("$.sports.profileHref").value("/api/club/settings/profile/sports"))
                 .andExpect(jsonPath("$.sports.writeSchemaHref").value("/api/club/settings/write-schema/sports"))
-                .andExpect(jsonPath("$.sports.canEdit").value(canEdit))
+                .andExpect(jsonPath("$.sports.canEdit").value(true))
                 .andExpect(jsonPath("$.tournaments").doesNotExist())
         }
-        mvc.perform(get("/api/data/sports").with(manager())).andExpect(status().isOk)
+        mvc.perform(get("/api/data/sports").with(manager(reader))).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `the app catalogue describes the available settings apps and their ordered menus`() {
+        mvc.perform(get("/api/apps")).andExpect(status().isUnauthorized)
+        val player = principal.copy(authorities = setOf("ROLE_PLAYER"))
+        val userSettings = """{"id":"user-settings","title":"User Settings","pages":[],"menu":{"sections":[]}}"""
+        mvc.perform(get("/api/apps").with(manager(player))).andExpect(status().isOk)
+            .andExpect(content().json("""{"apps":[$userSettings]}""", JsonCompareMode.STRICT))
+        mvc.perform(get("/api/apps").with(manager())).andExpect(status().isOk)
+            .andExpect(content().json("""
+                {
+                  "apps": [$userSettings, {
+                    "id": "club-settings",
+                    "title": "Club Settings",
+                    "pages": [
+                      {"id":"sports","label":"Sports","type":"settings","section":"sports"},
+                      {"id":"regional","label":"Regional","type":"settings","section":"regional"}
+                    ],
+                    "menu": {
+                      "sections": [
+                        {"id":"club","label":"Club","pageIds":["sports"]},
+                        {"id":"preferences","label":"Preferences","pageIds":["regional"]}
+                      ]
+                    }
+                  }]
+                }
+            """.trimIndent(), JsonCompareMode.STRICT))
+        mvc.perform(get("/api/club/settings").with(manager())).andExpect(status().isOk)
+            .andExpect(jsonPath("$.sports.profileHref").exists())
+            .andExpect(jsonPath("$.regional.profileHref").exists())
     }
 
     @Test
@@ -60,16 +99,16 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
         val endpoint = "/api/club/settings/sports"
         val selection = """{"enabledCodes":["petanque-doubles","chess"]}"""
         val reader = principal.copy(authorities = setOf("ROLE_TOURNAMENT_MANAGER"))
-        mvc.perform(get("/api/club/settings/profile/sports").accept("application/schema+json").with(manager(reader)))
+        mvc.perform(get("/api/club/settings/profile/sports").accept("application/schema+json").with(manager()))
             .andExpect(status().isOk).andExpect(content().contentTypeCompatibleWith("application/schema+json"))
             .andExpect(jsonPath("$.properties.enabledCodes.type").value("array"))
             .andExpect(jsonPath("$.properties.enabledCodes.uniqueItems").value(true))
             .andExpect(jsonPath("$.properties.enabledCodes.items.oneOf[1].enum[0]").value("badminton"))
             .andExpect(jsonPath("$.properties.enabledCodes.items.oneOf[1].title").value("Indoor Badminton"))
-        mvc.perform(get("/api/club/settings/write-schema/sports").with(manager(reader))).andExpect(status().isOk)
+        mvc.perform(get("/api/club/settings/write-schema/sports").with(manager())).andExpect(status().isOk)
             .andExpect(jsonPath("$.href").value(endpoint))
             .andExpect(jsonPath("$.method").value("PUT"))
-        mvc.perform(get(endpoint).with(manager(reader))).andExpect(status().isOk)
+        mvc.perform(get(endpoint).with(manager())).andExpect(status().isOk)
             .andExpect(jsonPath("$.sports[2].enabled").value(false))
         mvc.perform(put(endpoint).with(manager(reader)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(selection))
             .andExpect(status().isForbidden)

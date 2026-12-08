@@ -36,9 +36,10 @@ class RegionalSettingsDataRestTests : DataRestIntegrationTestSupport() {
             .andExpect(jsonPath("$._links['club-preferences']").doesNotExist())
 
         val reader = principal.copy(authorities = setOf("ROLE_TOURNAMENT_MANAGER"))
-        mvc.perform(get("/api/club/settings").with(manager(reader))).andExpect(status().isOk)
-            .andExpect(jsonPath("$.regional.canEdit").value(false))
-        mvc.perform(get("/api/club/settings/profile/regional").accept("application/schema+json").with(manager(reader)))
+        for (path in listOf(regional, "/api/club/settings/profile/regional", "/api/club/settings/write-schema/regional")) {
+            mvc.perform(get(path).with(manager(reader))).andExpect(status().isForbidden)
+        }
+        mvc.perform(get("/api/club/settings/profile/regional").accept("application/schema+json").with(manager()))
             .andExpect(status().isOk).andExpect(content().contentTypeCompatibleWith("application/schema+json"))
             .andExpect(jsonPath("$.properties.locale").doesNotExist())
             .andExpect(jsonPath("$.required[0]").value("timeZone"))
@@ -46,12 +47,12 @@ class RegionalSettingsDataRestTests : DataRestIntegrationTestSupport() {
             .andExpect(jsonPath("$.properties.timeZone.format").value("iana-time-zone"))
             .andExpect(jsonPath("$.properties.timeZone.enum", hasItems("Australia/Adelaide", "UTC")))
             .andExpect(jsonPath("$.properties.timeZone.readOnly").value(false))
-        mvc.perform(get("/api/club/settings/write-schema/regional").with(manager(reader))).andExpect(status().isOk)
+        mvc.perform(get("/api/club/settings/write-schema/regional").with(manager())).andExpect(status().isOk)
             .andExpect(jsonPath("$.href").value(regional))
             .andExpect(jsonPath("$.method").value("PATCH"))
             .andExpect(jsonPath("$.requiresNanoId").value(false))
             .andExpect(jsonPath("$.relationships").isEmpty)
-        mvc.perform(get(regional).with(manager(reader))).andExpect(status().isOk)
+        mvc.perform(get(regional).with(manager())).andExpect(status().isOk)
             .andExpect(jsonPath("$.locale").value("en"))
             .andExpect(jsonPath("$.timeZone").value("UTC"))
         mvc.perform(patch(regional).with(manager(reader)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
