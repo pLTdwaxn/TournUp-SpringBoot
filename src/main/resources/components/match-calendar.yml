@@ -1,0 +1,4 @@
+type: calendar
+links:
+  events:
+    href: /api/tournament-manager/schedule

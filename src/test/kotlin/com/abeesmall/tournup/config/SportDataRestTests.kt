@@ -38,7 +38,9 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                 .andExpect(jsonPath("$._links.apps.href").value("$contextPath/api/apps"))
                 .andExpect(jsonPath("$._links.resources.href").value("$contextPath/api/data"))
                 .andExpect(jsonPath("$._links['club-settings'].href").value("$contextPath/api/club/settings"))
-            mvc.perform(get("$contextPath/api").contextPath(contextPath).accept(MediaTypes.HAL_JSON).with(manager(reader)))
+            mvc.perform(
+                get("$contextPath/api").contextPath(contextPath).accept(MediaTypes.HAL_JSON).with(manager(reader))
+            )
                 .andExpect(status().isOk)
                 .andExpect(jsonPath("$._links.apps.href").value("$contextPath/api/apps"))
                 .andExpect(jsonPath("$._links['club-settings']").doesNotExist())
@@ -75,23 +77,26 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
               "pages": [{
                 "id": "schedule",
                 "label": "Schedule",
-                "type": "calendar",
-                "eventsHref": "/api/tournament-manager/schedule"
+                "layout": "single-column",
+                "regions": {"main":[{"type":"calendar","props":{},
+                  "links":{"events":{"href":"/api/tournament-manager/schedule"}}}]}
               }, {
                 "id": "data-viewer",
                 "label": "Data Viewer",
-                "type": "data-viewer",
-                "resourcesHref": "/api/data"
+                "layout": "single-column",
+                "regions": {"main":[{"type":"data-viewer","props":{},"links":{"resources":{"href":"/api/data"}}}]}
               }, {
-                "id": "player-ranking",
-                "label": "Player Ranking",
-                "type": "resource-list",
-                "resource": "players",
-                "collectionHref": "/api/data/players?sort=name,asc&sort=username,asc",
-                "labelField": "name"
+                "id": "ranking",
+                "label": "Ranking",
+                "layout": "single-column",
+                "regions": {"main":[{
+                  "type": "resource-list",
+                  "props": {"labelField":"name"},
+                  "links": {"collection":{"resource":"players","href":"/api/data/players?sort=name,asc&sort=username,asc"}}
+                }]}
               }],
               "menu": {"sections": [{
-                "id":"management","label":"Management","pageIds":["schedule","data-viewer","player-ranking"]
+                "id":"management","label":"Management","pageIds":["schedule","data-viewer","ranking"]
               }]}
             }
         """.trimIndent()
@@ -99,23 +104,32 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
             .andExpect(content().json("""{"apps":[$userSettings, $tournamentManager]}""", JsonCompareMode.STRICT))
         val appsResponse = mvc.perform(get("/tournup/api/apps").contextPath("/tournup").with(manager(player)))
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.apps[1].pages[1].resourcesHref").value("/tournup/api/data"))
+            .andExpect(jsonPath("$.apps[1].pages[0].regions.main[0].links.events.href").value("/tournup/api/tournament-manager/schedule"))
+            .andExpect(jsonPath("$.apps[1].pages[1].regions.main[0].links.resources.href").value("/tournup/api/data"))
             .andReturn().response.contentAsString
-        val playersHref = mapper.readTree(appsResponse)["apps"][1]["pages"][2]["collectionHref"].asString()
+        val playersHref = mapper.readTree(appsResponse).at("/apps/1/pages/2/regions/main/0/links/collection/href").asString()
         mvc.perform(get(URI.create(playersHref)).contextPath("/tournup").with(manager(player))).andExpect(status().isOk)
             .andExpect(jsonPath("$.page.totalElements").isNumber)
         mvc.perform(get("/tournup/api/data").contextPath("/tournup").with(manager(player))).andExpect(status().isOk)
             .andExpect(jsonPath("$._links.matches.href").exists())
             .andExpect(jsonPath("$._links.players.href").exists())
         mvc.perform(get("/api/apps").with(manager())).andExpect(status().isOk)
-            .andExpect(content().json("""
+            .andExpect(
+                content().json(
+                    """
                 {
                   "apps": [$userSettings, {
                     "id": "club-settings",
                     "title": "Club Settings",
                     "pages": [
-                      {"id":"sports","label":"Sports","type":"settings","section":"sports"},
-                      {"id":"regional","label":"Regional","type":"settings","section":"regional"}
+                      {"id":"sports","label":"Sports","layout":"single-column",
+                       "regions":{"main":[{"type":"settings","props":{},"links":{"settings":{
+                         "clubSettingsSection":"sports","href":"/api/club/settings/sports"
+                       }}}]}},
+                      {"id":"regional","label":"Regional","layout":"single-column",
+                       "regions":{"main":[{"type":"settings","props":{},"links":{"settings":{
+                         "clubSettingsSection":"regional","href":"/api/club/settings/regional"
+                       }}}]}}
                     ],
                     "menu": {
                       "sections": [
@@ -125,7 +139,9 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                     }
                   }, $tournamentManager]
                 }
-            """.trimIndent(), JsonCompareMode.STRICT))
+            """.trimIndent(), JsonCompareMode.STRICT
+                )
+            )
         mvc.perform(get("/api/club/settings").with(manager())).andExpect(status().isOk)
             .andExpect(jsonPath("$.sports.profileHref").exists())
             .andExpect(jsonPath("$.regional.profileHref").exists())
@@ -147,7 +163,9 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
             .andExpect(jsonPath("$.method").value("PUT"))
         mvc.perform(get(endpoint).with(manager())).andExpect(status().isOk)
             .andExpect(jsonPath("$.sports[2].enabled").value(false))
-        mvc.perform(put(endpoint).with(manager(reader)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(selection))
+        mvc.perform(
+            put(endpoint).with(manager(reader)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(selection)
+        )
             .andExpect(status().isForbidden)
         mvc.perform(put(endpoint).with(manager()).contentType(MediaType.APPLICATION_JSON).content(selection))
             .andExpect(status().isForbidden)
@@ -188,8 +206,10 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
             .andExpect(status().isBadRequest).andExpect(jsonPath("$.errors.code[0]").exists())
 
         val tournamentManager = principal.copy(authorities = setOf("ROLE_TOURNAMENT_MANAGER"))
-        mvc.perform(post("/api/data/sports").with(manager(tournamentManager)).with(csrf())
-            .contentType(MediaType.APPLICATION_JSON).content("""{"code":"badminton"}"""))
+        mvc.perform(
+            post("/api/data/sports").with(manager(tournamentManager)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("""{"code":"badminton"}""")
+        )
             .andExpect(status().isForbidden)
         clubWrite(post("/api/data/sports"), """{"code":"badminton","name":"Custom name"}""")
             .andExpect(status().isCreated).andExpect(jsonPath("$.id").value("badminton"))
@@ -201,8 +221,10 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
         val sport = "/api/data/sports/badminton"
         clubWrite(patch(sport), """{"code":"pool"}""").andExpect(status().isOk)
             .andExpect(jsonPath("$.code").value("badminton"))
-        mvc.perform(patch(sport).with(manager(tournamentManager)).with(csrf())
-            .contentType(MediaType.APPLICATION_JSON).content("""{"enabled":false}"""))
+        mvc.perform(
+            patch(sport).with(manager(tournamentManager)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("""{"enabled":false}""")
+        )
             .andExpect(status().isForbidden)
         clubWrite(patch(sport), """{"enabled":false}""")
             .andExpect(status().isOk).andExpect(jsonPath("$.enabled").value(false))
@@ -220,7 +242,15 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
         try {
             val pool = dataSource.unwrap(HikariDataSource::class.java)
             val source = URI.create(pool.jdbcUrl.removePrefix("jdbc:"))
-            val url = "jdbc:" + URI(source.scheme, source.userInfo, source.host, source.port, "/$database", source.query, null)
+            val url = "jdbc:" + URI(
+                source.scheme,
+                source.userInfo,
+                source.host,
+                source.port,
+                "/$database",
+                source.query,
+                null
+            )
             val otherDataSource = DriverManagerDataSource(url, pool.username, pool.password)
             Flyway.configure().dataSource(otherDataSource).locations("classpath:db/migration").load().migrate()
             val other = principal.copy(tenantId = UUID.randomUUID(), tenantSlug = "other-club")
@@ -234,11 +264,15 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
             mvc.perform(get(sport).with(manager(other))).andExpect(status().isNotFound)
             mvc.perform(get("/api/data/sport-catalogue").with(manager(other))).andExpect(status().isOk)
                 .andExpect(jsonPath("$[0].code").value("pool"))
-            mvc.perform(post("/api/data/sports").with(manager(other)).with(csrf())
-                .contentType(MediaType.APPLICATION_JSON).content("""{"code":"pool","enabled":false}"""))
+            mvc.perform(
+                post("/api/data/sports").with(manager(other)).with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON).content("""{"code":"pool","enabled":false}""")
+            )
                 .andExpect(status().isCreated).andExpect(jsonPath("$.enabled").value(false))
-            mvc.perform(put("/api/club/settings/sports").with(manager(other)).with(csrf())
-                .contentType(MediaType.APPLICATION_JSON).content("""{"enabledCodes":["petanque-doubles"]}"""))
+            mvc.perform(
+                put("/api/club/settings/sports").with(manager(other)).with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON).content("""{"enabledCodes":["petanque-doubles"]}""")
+            )
                 .andExpect(status().isOk).andExpect(jsonPath("$.sports[0].enabled").value(false))
                 .andExpect(jsonPath("$.sports[2].enabled").value(true))
             mvc.perform(get(sport).with(manager())).andExpect(status().isOk)

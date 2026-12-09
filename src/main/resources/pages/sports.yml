@@ -1,0 +1,6 @@
+id: sports
+label: Sports
+layout: single-column
+regions:
+  main:
+    - ref: sports-settings

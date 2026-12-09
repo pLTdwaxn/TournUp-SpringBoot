@@ -1,0 +1,31 @@
+tournup:
+  apps:
+    - id: user-settings
+      title: User Settings
+
+    - id: club-settings
+      title: Club Settings
+      access: manage-club-settings
+      menu:
+        sections:
+          - id: club
+            label: Club
+            pageIds: [sports]
+          - id: preferences
+            label: Preferences
+            pageIds: [regional]
+      pages:
+        - ref: sports
+        - ref: regional
+
+    - id: tournament-manager
+      title: Tournament Manager
+      menu:
+        sections:
+          - id: management
+            label: Management
+            pageIds: [schedule, data-viewer, ranking]
+      pages:
+        - ref: schedule
+        - ref: data-viewer
+        - ref: ranking

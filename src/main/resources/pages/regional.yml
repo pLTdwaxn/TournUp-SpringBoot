@@ -1,0 +1,6 @@
+id: regional
+label: Regional
+layout: single-column
+regions:
+  main:
+    - ref: regional-settings

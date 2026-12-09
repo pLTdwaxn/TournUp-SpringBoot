@@ -1,0 +1,10 @@
+id: ranking
+label: Ranking
+layout: single-column
+regions:
+  main:
+    - ref: resource-list
+      links:
+        collection:
+          resource: players
+          sort: ["name,asc", "username,asc"]

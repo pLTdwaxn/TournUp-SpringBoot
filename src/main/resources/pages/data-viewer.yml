@@ -1,0 +1,6 @@
+id: data-viewer
+label: Data Viewer
+layout: single-column
+regions:
+  main:
+    - ref: data-viewer

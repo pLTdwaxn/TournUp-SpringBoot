@@ -1,100 +1,94 @@
 package com.abeesmall.tournup.controller
 
+import com.abeesmall.tournup.config.AppCatalogue
+import com.abeesmall.tournup.config.AppCatalogue.Access
+import com.abeesmall.tournup.config.AppCatalogue.App
+import com.abeesmall.tournup.config.AppCatalogue.Link
 import com.abeesmall.tournup.config.ClubSettingResources
 import com.abeesmall.tournup.controller.club.ClubSettingsForm
-import com.abeesmall.tournup.controller.tournament.TOURNAMENT_SCHEDULE_PATH
-import com.abeesmall.tournup.repository.player.PLAYERS_RESOURCE
 import com.abeesmall.tournup.security.canManageClubSettings
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.rest.core.config.RepositoryRestConfiguration
+import org.springframework.data.rest.core.mapping.ResourceMappings
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.util.UriComponentsBuilder
 
 internal const val APPS_PATH = "/api/apps"
 
 @RestController
 class AppsController(
-    private val settings: ClubSettingResources,
-    private val rest: RepositoryRestConfiguration,
+    catalogue: AppCatalogue,
+    settings: ClubSettingResources,
+    rest: RepositoryRestConfiguration,
+    mappings: ResourceMappings,
     forms: List<ClubSettingsForm>,
 ) {
     data class Catalogue(val apps: List<App>)
-    data class App(val id: String, val title: String, val pages: List<Page>, val menu: Menu)
-    sealed interface Page {
-        val id: String
-        val label: String
-        val type: String
+
+    private val resourcesHref = rest.basePath.toString()
+    private val settingsSections = forms.map(ClubSettingsForm::section).toSet()
+    private val settingsPaths = settings.entries().filter { it.section in settingsSections }.mapNotNull { entry ->
+        entry.settingsPath?.let { entry.section to it }
+    }.toMap()
+    private val resourcePaths = mappings.asSequence().filter { it.isExported }
+        .associate { it.rel.value() to "$resourcesHref${it.path}" }
+    private val apps = catalogue.apps.map { app ->
+        app.mapLinks { name, link -> resolveLink(app, name, link) }
     }
 
-    data class SettingsPage(override val id: String, override val label: String, val section: String) : Page {
-        override val type = "settings"
+    private fun resolveLink(app: App, name: String, link: Link): Link {
+        val description = "Link '$name' in app '${app.id}'"
+        val sources = listOf(link.href != null, link.resource != null, link.clubSettingsSection != null, link.resourceIndex)
+        require(sources.count { it } == 1) { "$description needs exactly one link source" }
+        require(link.sort.isEmpty() || link.resource != null) { "$description needs a resource to specify sort order" }
+        val href = when {
+            link.href != null -> {
+                require(link.href == "/api" || link.href.startsWith("/api/")) { "$description needs a local /api path" }
+                link.href
+            }
+            link.resource != null -> {
+                val path = requireNotNull(resourcePaths[link.resource]) {
+                    "$description references unknown resource '${link.resource}'"
+                }
+                UriComponentsBuilder.fromPath(path).apply {
+                    link.sort.forEach { queryParam("sort", it) }
+                }.build().encode().toUriString()
+            }
+            link.clubSettingsSection != null -> {
+                require(app.access == Access.MANAGE_CLUB_SETTINGS) { "$description needs the manage-club-settings access policy" }
+                requireNotNull(settingsPaths[link.clubSettingsSection]) {
+                    "$description references unavailable club settings section '${link.clubSettingsSection}'"
+                }
+            }
+            else -> resourcesHref
+        }
+        return link.copy(href = href)
     }
-
-    data class CalendarPage(override val id: String, override val label: String, val eventsHref: String) : Page {
-        override val type = "calendar"
-    }
-
-    data class DataViewerPage(override val id: String, override val label: String, val resourcesHref: String) : Page {
-        override val type = "data-viewer"
-    }
-
-    data class ResourceListPage(
-        override val id: String,
-        override val label: String,
-        val resource: String,
-        val collectionHref: String,
-        val labelField: String,
-    ) : Page {
-        override val type = "resource-list"
-    }
-
-    data class Menu(val sections: List<MenuSection>)
-    data class MenuSection(val id: String, val label: String, val pageIds: List<String>)
-
-    private val settingsForms = forms.associateBy(ClubSettingsForm::section)
-    private val userSettings = App(id = "user-settings", title = "User Settings", pages = emptyList(), menu = Menu(emptyList()))
-    private val clubSettingsMenu = listOf(
-        MenuSection("club", "Club", listOf("sports")),
-        MenuSection("preferences", "Preferences", listOf("regional")),
-    )
 
     @GetMapping(APPS_PATH)
-    fun apps(authentication: Authentication, request: HttpServletRequest): Catalogue = Catalogue(buildList {
-        add(userSettings)
-        if (authentication.canManageClubSettings()) add(clubSettings())
-        val resourcesHref = "${request.contextPath}${rest.basePath}"
-        val pages = listOf(
-            CalendarPage("schedule", "Schedule", request.contextPath + TOURNAMENT_SCHEDULE_PATH),
-            DataViewerPage("data-viewer", "Data Viewer", resourcesHref),
-            ResourceListPage(
-                id = "player-ranking",
-                label = "Player Ranking",
-                resource = PLAYERS_RESOURCE,
-                collectionHref = "$resourcesHref/$PLAYERS_RESOURCE?sort=name,asc&sort=username,asc",
-                labelField = "name",
-            ),
-        )
-        add(App(
-            id = "tournament-manager",
-            title = "Tournament Manager",
-            pages = pages,
-            menu = Menu(listOf(MenuSection("management", "Management", pages.map(Page::id)))),
-        ))
-    })
-
-    private fun clubSettings(): App {
-        val availableSections = settings.entries()
-            .filter { it.settingsPath != null && it.section in settingsForms }
-            .map { it.section }
-            .toSet()
-        val menu = Menu(clubSettingsMenu.map { section ->
-            section.copy(pageIds = section.pageIds.filter { it in availableSections })
-        }.filter { it.pageIds.isNotEmpty() })
-        val pages = menu.sections.flatMap(MenuSection::pageIds).distinct().map { pageId ->
-            val form = settingsForms.getValue(pageId)
-            SettingsPage(id = form.section, label = form.profile.title, section = form.section)
+    fun apps(authentication: Authentication, request: HttpServletRequest): Catalogue {
+        val visibleApps = apps.filter { app ->
+            when (app.access) {
+                Access.AUTHENTICATED -> authentication.isAuthenticated
+                Access.MANAGE_CLUB_SETTINGS -> authentication.canManageClubSettings()
+            }
         }
-        return App(id = "club-settings", title = "Club Settings", pages = pages, menu = menu)
+        val contextPath = request.contextPath
+        if (contextPath.isEmpty()) return Catalogue(visibleApps)
+        return Catalogue(visibleApps.map { app ->
+            app.mapLinks { _, link -> link.copy(href = contextPath + checkNotNull(link.href)) }
+        })
     }
+
+    private fun App.mapLinks(transform: (String, Link) -> Link): App = copy(
+        pages = pages.map { page ->
+            page.copy(regions = page.regions.mapValues { (_, components) ->
+                components.map { component ->
+                    component.copy(links = component.links.mapValues { (name, link) -> transform(name, link) })
+                }
+            })
+        },
+    )
 }

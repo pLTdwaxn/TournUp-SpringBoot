@@ -1,0 +1,6 @@
+id: schedule
+label: Schedule
+layout: single-column
+regions:
+  main:
+    - ref: match-calendar

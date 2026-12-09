@@ -7,9 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.rest.core.annotation.RepositoryRestResource
 import org.springframework.data.rest.core.annotation.RestResource
 
-internal const val PLAYERS_RESOURCE = "players"
-
-@RepositoryRestResource(path = PLAYERS_RESOURCE, collectionResourceRel = PLAYERS_RESOURCE)
+@RepositoryRestResource(path = "players", collectionResourceRel = "players")
 @PublicId("username")
 interface PlayerRepository : JpaRepository<Player, UUID> {
     @RestResource(exported = false)

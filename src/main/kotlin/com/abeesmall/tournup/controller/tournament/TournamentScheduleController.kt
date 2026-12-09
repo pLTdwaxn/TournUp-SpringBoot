@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 
-internal const val TOURNAMENT_SCHEDULE_PATH = "/api/tournament-manager/schedule"
+private const val TOURNAMENT_SCHEDULE_PATH = "/api/tournament-manager/schedule"
 
 @RestController
 class TournamentScheduleController(private val matches: MatchRepository, private val regionalSettings: RegionalSettings) {
