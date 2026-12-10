@@ -164,6 +164,7 @@ class AppCatalogue(val apps: List<App>) {
         val label: String,
         val layout: String,
         val regions: Map<String, List<Component>>,
+        val labelDisplay: String = "show",
         @get:JsonProperty(access = JsonProperty.Access.WRITE_ONLY) val access: Access = Access.AUTHENTICATED,
     )
     data class Menu(val sections: List<MenuSection> = emptyList())
@@ -195,6 +196,9 @@ class AppCatalogue(val apps: List<App>) {
                 require(missing.isEmpty()) { "Menu section '${app.id}/${section.id}' references unknown pages: $missing" }
             }
             for (page in app.pages) {
+                require(page.labelDisplay == "show" || page.labelDisplay == "hide") {
+                    "Page '${app.id}/${page.id}' needs labelDisplay to be 'show' or 'hide'"
+                }
                 require(page.regions.values.flatten().none { it.type.isBlank() }) {
                     "Page '${app.id}/${page.id}' has a component with a blank type"
                 }

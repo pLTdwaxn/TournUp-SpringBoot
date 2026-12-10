@@ -15,12 +15,14 @@ class SeasonEnrolmentTests : DataRestIntegrationTestSupport() {
 
     @Test
     fun `enrolment advertises a toolbar modal that requires one season and picks multiple players`() {
-        val list = "$.apps[1].pages[3].regions.main[0]"
+        val page = "$.apps[1].pages[3]"
+        val list = "$page.regions.main[0]"
         val action = "$list.props.toolbarActions[0]"
         mvc.perform(get("/tournup/api/apps").contextPath("/tournup").with(manager(tournamentManager)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.apps[1].menu.sections[0].id").value("tournament"))
             .andExpect(jsonPath("$.apps[1].menu.sections[0].pageIds[1]").value("enrolment"))
+            .andExpect(jsonPath("$page.labelDisplay").value("hide"))
             .andExpect(jsonPath("$list.props.view").value("table"))
             .andExpect(jsonPath("$list.props.selection.mode").value("multiple"))
             .andExpect(jsonPath("$list.links.collection.resource").value("seasons"))

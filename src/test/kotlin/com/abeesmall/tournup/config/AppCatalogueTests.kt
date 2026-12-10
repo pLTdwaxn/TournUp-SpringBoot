@@ -158,6 +158,7 @@ class AppCatalogueTests {
             """
             id: status
             label: Status
+            labelDisplay: hide
             layout: status-layout
             regions:
               main:
@@ -196,6 +197,8 @@ class AppCatalogueTests {
         val component = page.regions.getValue("main").single()
         val defaults = page.regions.getValue("side").single()
         assertEquals("status", page.id)
+        assertEquals("Status", page.label)
+        assertEquals("hide", page.labelDisplay)
         assertEquals("split-view", page.layout)
         assertEquals("status-card", component.type)
         assertEquals(mapOf("compact" to false, "limit" to 3), component.props)

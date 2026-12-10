@@ -1,5 +1,6 @@
 id: enrolment
 label: Enrolment
+labelDisplay: hide
 layout: single-column
 access: manage-resources
 regions:

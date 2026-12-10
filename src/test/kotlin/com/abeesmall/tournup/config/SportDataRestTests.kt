@@ -78,21 +78,24 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
               "pages": [{
                 "id": "schedule",
                 "label": "Schedule",
+                "labelDisplay": "hide",
                 "layout": "single-column",
                 "regions": {"main":[{"type":"calendar","props":{},
                   "links":{"events":{"href":"/api/tournament-manager/schedule"}}}]}
               }, {
                 "id": "data-viewer",
                 "label": "Data Viewer",
+                "labelDisplay": "show",
                 "layout": "single-column",
                 "regions": {"main":[{"type":"data-viewer","props":{},"links":{"resources":{"href":"/api/data"}}}]}
               }, {
                 "id": "ranking",
                 "label": "Ranking",
+                "labelDisplay": "hide",
                 "layout": "single-column",
                 "regions": {"main":[{
                   "type": "resource-list",
-                  "props": {"labelField":"name"},
+                  "props": {"labelField":"name","toolbarActions":[]},
                   "links": {"collection":{"resource":"players","href":"/api/data/players?sort=name,asc&sort=username,asc"}}
                 }]}
               }],
@@ -133,11 +136,11 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                     "id": "club-settings",
                     "title": "Club Settings",
                     "pages": [
-                      {"id":"sports","label":"Sports","layout":"single-column",
+                      {"id":"sports","label":"Sports","labelDisplay":"show","layout":"single-column",
                        "regions":{"main":[{"type":"settings","props":{},"links":{"settings":{
                          "clubSettingsSection":"sports","href":"/api/club/settings/sports"
                        }}}]}},
-                      {"id":"regional","label":"Regional","layout":"single-column",
+                      {"id":"regional","label":"Regional","labelDisplay":"show","layout":"single-column",
                        "regions":{"main":[{"type":"settings","props":{},"links":{"settings":{
                          "clubSettingsSection":"regional","href":"/api/club/settings/regional"
                        }}}]}}
