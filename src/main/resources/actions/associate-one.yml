@@ -1,0 +1,18 @@
+id: associate-one
+label: Associate record
+presentation: modal
+requiresSelection: { min: 1, max: 1 }
+picker:
+  id: targetId
+  label: Record
+  type: resource-picker
+  selection: single
+  collectionLink: targets
+  labelField: name
+  required: true
+submit:
+  method: POST
+  link: associate
+  body:
+    sourceId: { fromSelection: id }
+    targetId: { fromField: targetId }

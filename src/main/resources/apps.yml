@@ -22,10 +22,17 @@ tournup:
       title: Tournament Manager
       menu:
         sections:
-          - id: management
-            label: Management
-            pageIds: [schedule, data-viewer, ranking]
+          - id: tournament
+            label: Tournament
+            pageIds: [schedule, enrolment]
+          - id: players
+            label: Players
+            pageIds: [ranking]
+          - id: system
+            label: System
+            pageIds: [data-viewer]
       pages:
         - ref: schedule
         - ref: data-viewer
         - ref: ranking
+        - ref: enrolment

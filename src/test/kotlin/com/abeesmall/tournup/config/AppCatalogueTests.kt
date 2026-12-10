@@ -1,6 +1,7 @@
 package com.abeesmall.tournup.config
 
 import com.abeesmall.tournup.controller.AppsController
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
@@ -11,11 +12,13 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when` as whenever
+import org.springframework.core.io.ClassPathResource
 import org.springframework.core.io.FileSystemResource
 import org.springframework.data.rest.core.mapping.ResourceMappings
 import org.springframework.data.rest.core.mapping.ResourceMetadata
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.KotlinModule
 
@@ -40,6 +43,88 @@ class AppCatalogueTests {
             controller(load(directory, "clubSettingsSection: regional"))
         }
         assertTrue(failure.message.orEmpty().contains("manage-club-settings access policy"))
+    }
+
+    @Test
+    fun `referenced toolbar actions require their component links`(@TempDir directory: Path) {
+        directory.resolve("layouts").createDirectories().resolve("single-column.yml")
+            .writeText("type: single-column\nregions: [main]\n")
+        directory.resolve("actions").createDirectories().resolve("enrol-players.yml").writeText(
+            """
+            id: enrol
+            submit: { method: POST, link: enrol }
+            fields:
+              - { id: playerIds, type: resource-picker, collectionLink: players }
+            """.trimIndent(),
+        )
+        val file = directory.resolve("apps.yml")
+        file.writeText(
+            """
+            tournup:
+              apps:
+                - id: custom
+                  title: Custom
+                  pages:
+                    - id: enrolment
+                      label: Enrolment
+                      layout: single-column
+                      regions:
+                        main:
+                          - type: resource-list
+                            props:
+                              toolbarActions:
+                                - ref: enrol-players
+                            links:
+                              enrol: { href: /api/tournament-manager/enrolments }
+            """.trimIndent(),
+        )
+        val failure = assertFailsWith<IllegalArgumentException> {
+            AppCatalogueConfiguration().appCatalogue(FileSystemResource(file), mapper)
+        }
+        assertTrue(failure.message.orEmpty().contains("Toolbar action 'enrol' references unknown component link \"players\""))
+    }
+
+    @Test
+    fun `association templates select one source and use the configured target cardinality`(@TempDir directory: Path) {
+        directory.resolve("layouts").createDirectories().resolve("single-column.yml")
+            .writeText("type: single-column\nregions: [main]\n")
+        val actionDirectory = directory.resolve("actions").createDirectories()
+        for (name in listOf("associate-one", "associate-many")) {
+            ClassPathResource("actions/$name.yml").inputStream.use { Files.copy(it, actionDirectory.resolve("$name.yml")) }
+        }
+        val file = directory.resolve("apps.yml")
+        file.writeText(
+            """
+            tournup:
+              apps:
+                - id: custom
+                  title: Custom
+                  pages:
+                    - id: associations
+                      label: Associations
+                      layout: single-column
+                      regions:
+                        main:
+                          - type: resource-list
+                            props:
+                              toolbarActions:
+                                - ref: associate-one
+                                - ref: associate-many
+                            links:
+                              targets: { resource: players }
+                              associate: { href: /api/tournament-manager/enrolments }
+            """.trimIndent(),
+        )
+        val catalogue = AppCatalogueConfiguration().appCatalogue(FileSystemResource(file), mapper)
+        val component = catalogue.apps.single().pages.single().regions.getValue("main").single()
+        val actions = mapper.valueToTree<JsonNode>(component.props).path("toolbarActions")
+        assertEquals(listOf("single", "multiple"), actions.asSequence().map { it.at("/fields/0/selection").asString() }.toList())
+        assertEquals("targetId", actions.at("/0/submit/body/targetId/fromField").asString())
+        assertEquals("targetIds", actions.at("/1/submit/body/targetIds/fromField").asString())
+        for (action in actions) {
+            assertEquals(1, action.at("/requiresSelection/min").asInt())
+            assertEquals(1, action.at("/requiresSelection/max").asInt())
+        }
     }
 
     @Test

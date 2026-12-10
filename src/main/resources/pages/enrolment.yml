@@ -1,0 +1,33 @@
+id: enrolment
+label: Enrolment
+layout: single-column
+access: manage-resources
+regions:
+  main:
+    - ref: resource-list
+      props:
+        view: table
+        selection:
+          mode: multiple
+        toolbarActions:
+          - ref: associate-many
+            id: enrol
+            label: Enrol players
+            picker:
+              id: playerIds
+              label: Players
+              collectionLink: players
+            submit:
+              link: enrol
+              body:
+                seasonId: { fromSelection: id }
+                playerIds: { fromField: playerIds }
+      links:
+        collection:
+          resource: seasons
+          sort: ["name,asc", "slug,asc", "nanoId,asc"]
+        players:
+          resource: players
+          sort: ["name,asc", "username,asc"]
+        enrol:
+          href: /api/tournament-manager/enrolments

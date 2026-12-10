@@ -1,6 +1,7 @@
 package com.abeesmall.tournup.config
 
 import com.abeesmall.tournup.controller.club.RegionalSettingsController
+import com.abeesmall.tournup.controller.season.SeasonEnrolmentController
 import com.abeesmall.tournup.controller.sport.ClubSportSettingsController
 import jakarta.validation.ConstraintViolationException
 import java.sql.SQLException
@@ -23,7 +24,7 @@ class DataRestFieldException(val errors: Map<String, List<String>>) : RuntimeExc
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(
     basePackages = ["org.springframework.data.rest.webmvc"],
-    assignableTypes = [ClubSportSettingsController::class, RegionalSettingsController::class],
+    assignableTypes = [ClubSportSettingsController::class, RegionalSettingsController::class, SeasonEnrolmentController::class],
 )
 class DataRestErrors {
     @ExceptionHandler(DataRestCanonicalRedirect::class)

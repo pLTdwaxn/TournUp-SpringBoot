@@ -4,6 +4,7 @@ import com.abeesmall.tournup.catalog.TenantDatabaseBinding
 import com.zaxxer.hikari.HikariDataSource
 import java.net.URI
 import java.util.UUID
+import kotlin.test.assertEquals
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when` as whenever
@@ -95,9 +96,11 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                   "links": {"collection":{"resource":"players","href":"/api/data/players?sort=name,asc&sort=username,asc"}}
                 }]}
               }],
-              "menu": {"sections": [{
-                "id":"management","label":"Management","pageIds":["schedule","data-viewer","ranking"]
-              }]}
+              "menu": {"sections": [
+                {"id":"tournament","label":"Tournament","pageIds":["schedule"]},
+                {"id":"players","label":"Players","pageIds":["ranking"]},
+                {"id":"system","label":"System","pageIds":["data-viewer"]}
+              ]}
             }
         """.trimIndent()
         mvc.perform(get("/api/apps").with(manager(player))).andExpect(status().isOk)
@@ -113,12 +116,20 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
         mvc.perform(get("/tournup/api/data").contextPath("/tournup").with(manager(player))).andExpect(status().isOk)
             .andExpect(jsonPath("$._links.matches.href").exists())
             .andExpect(jsonPath("$._links.players.href").exists())
-        mvc.perform(get("/api/apps").with(manager())).andExpect(status().isOk)
-            .andExpect(
-                content().json(
-                    """
-                {
-                  "apps": [$userSettings, {
+        val managerApps = mapper.readTree(mvc.perform(get("/api/apps").with(manager()))
+            .andExpect(status().isOk).andReturn().response.contentAsString)["apps"]
+        assertEquals(listOf("user-settings", "club-settings", "tournament-manager"),
+            managerApps.asSequence().map { it["id"].asString() }.toList())
+        val managerMenu = mapper.readTree("""
+            [
+              {"id":"tournament","label":"Tournament","pageIds":["schedule","enrolment"]},
+              {"id":"players","label":"Players","pageIds":["ranking"]},
+              {"id":"system","label":"System","pageIds":["data-viewer"]}
+            ]
+        """.trimIndent())
+        assertEquals(managerMenu, managerApps.at("/2/menu/sections"))
+        val clubSettings = mapper.readTree("""
+                  {
                     "id": "club-settings",
                     "title": "Club Settings",
                     "pages": [
@@ -137,11 +148,9 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                         {"id":"preferences","label":"Preferences","pageIds":["regional"]}
                       ]
                     }
-                  }, $tournamentManager]
-                }
-            """.trimIndent(), JsonCompareMode.STRICT
-                )
-            )
+                  }
+        """.trimIndent())
+        assertEquals(clubSettings, managerApps[1])
         mvc.perform(get("/api/club/settings").with(manager())).andExpect(status().isOk)
             .andExpect(jsonPath("$.sports.profileHref").exists())
             .andExpect(jsonPath("$.regional.profileHref").exists())

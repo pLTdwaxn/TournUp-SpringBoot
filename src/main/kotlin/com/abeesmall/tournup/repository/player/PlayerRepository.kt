@@ -12,4 +12,7 @@ import org.springframework.data.rest.core.annotation.RestResource
 interface PlayerRepository : JpaRepository<Player, UUID> {
     @RestResource(exported = false)
     fun findByUsername(username: String): Player?
+
+    @RestResource(exported = false)
+    fun findAllByUsernameIn(usernames: Set<String>): List<Player>
 }

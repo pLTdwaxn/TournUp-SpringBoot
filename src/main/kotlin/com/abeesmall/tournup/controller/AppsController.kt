@@ -4,9 +4,11 @@ import com.abeesmall.tournup.config.AppCatalogue
 import com.abeesmall.tournup.config.AppCatalogue.Access
 import com.abeesmall.tournup.config.AppCatalogue.App
 import com.abeesmall.tournup.config.AppCatalogue.Link
+import com.abeesmall.tournup.config.AppCatalogue.Page
 import com.abeesmall.tournup.config.ClubSettingResources
 import com.abeesmall.tournup.controller.club.ClubSettingsForm
 import com.abeesmall.tournup.security.canManageClubSettings
+import com.abeesmall.tournup.security.canManageResources
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.rest.core.config.RepositoryRestConfiguration
 import org.springframework.data.rest.core.mapping.ResourceMappings
@@ -69,17 +71,28 @@ class AppsController(
 
     @GetMapping(APPS_PATH)
     fun apps(authentication: Authentication, request: HttpServletRequest): Catalogue {
-        val visibleApps = apps.filter { app ->
-            when (app.access) {
-                Access.AUTHENTICATED -> authentication.isAuthenticated
-                Access.MANAGE_CLUB_SETTINGS -> authentication.canManageClubSettings()
-            }
-        }
+        val visibleApps = apps.filter { it.access.allows(authentication) }.map { it.visiblePages(authentication) }
         val contextPath = request.contextPath
         if (contextPath.isEmpty()) return Catalogue(visibleApps)
         return Catalogue(visibleApps.map { app ->
             app.mapLinks { _, link -> link.copy(href = contextPath + checkNotNull(link.href)) }
         })
+    }
+
+    private fun Access.allows(authentication: Authentication): Boolean = when (this) {
+        Access.AUTHENTICATED -> authentication.isAuthenticated
+        Access.MANAGE_CLUB_SETTINGS -> authentication.canManageClubSettings()
+        Access.MANAGE_RESOURCES -> authentication.canManageResources()
+    }
+
+    private fun App.visiblePages(authentication: Authentication): App {
+        val visible = pages.filter { it.access.allows(authentication) }
+        if (visible.size == pages.size) return this
+        val pageIds = visible.map(Page::id).toSet()
+        val sections = menu.sections.map { section ->
+            section.copy(pageIds = section.pageIds.filter { it in pageIds })
+        }.filter { it.pageIds.isNotEmpty() }
+        return copy(pages = visible, menu = menu.copy(sections = sections))
     }
 
     private fun App.mapLinks(transform: (String, Link) -> Link): App = copy(

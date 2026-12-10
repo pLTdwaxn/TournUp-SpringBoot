@@ -50,7 +50,41 @@ class AppCatalogueConfiguration {
 
         val regions = pages.flatMap { it.path("regions") }.filterIsInstance<ArrayNode>()
         source.resolveReferences(regions, "component", mapper, overridableFields = setOf("props", "links"))
+        source.resolveToolbarActions(regions.flatten(), mapper)
         return mapper.treeToValue(catalogue, AppCatalogue::class.java)
+    }
+
+    private fun Resource.resolveToolbarActions(components: List<JsonNode>, mapper: JsonMapper) {
+        val toolbars = components.mapNotNull { component ->
+            val actions = component.path("props").get("toolbarActions") ?: return@mapNotNull null
+            require(actions is ArrayNode) { "Component '${component.path("type").asString()}' needs a toolbarActions list" }
+            component.path("links").propertyNames() to actions
+        }
+        resolveReferences(
+            toolbars.map { it.second }, "action", mapper,
+            overridableFields = setOf("picker", "submit"),
+            textOverrides = setOf("id", "label"),
+        )
+        for ((links, actions) in toolbars) {
+            for (action in actions) {
+                require(action is ObjectNode) { "Toolbar action must be an object" }
+                val id = action.path("id")
+                require(id.isString && id.asString().isNotBlank()) { "Toolbar action needs a nonblank ID" }
+                val picker = action.remove("picker")
+                if (picker != null) {
+                    require(picker is ObjectNode) { "Toolbar action '${id.asString()}' needs a picker object" }
+                    require(!action.has("fields")) { "Toolbar action '${id.asString()}' declares both picker and fields" }
+                    action.putArray("fields").add(picker)
+                }
+                val references = action.path("fields").mapNotNull { it.get("collectionLink") } +
+                    listOfNotNull(action.path("submit").get("link"))
+                for (reference in references) {
+                    require(reference.isString && reference.asString() in links) {
+                        "Toolbar action '${id.asString()}' references unknown component link $reference"
+                    }
+                }
+            }
+        }
     }
 
     private fun Resource.resolveReferences(
@@ -58,6 +92,7 @@ class AppCatalogueConfiguration {
         kind: String,
         mapper: JsonMapper,
         overridableFields: Set<String> = emptySet(),
+        textOverrides: Set<String> = emptySet(),
     ) {
         val definitions = mutableMapOf<String, Map<String, Any>>()
         for (list in lists) {
@@ -66,12 +101,19 @@ class AppCatalogueConfiguration {
                 val name = referenceName(kind, ref)
                 val description = "Reference '${kind}s/$name.yml'"
                 val fields = entry.propertyNames() - "ref"
-                val unsupported = fields - overridableFields
+                val unsupported = fields - overridableFields - textOverrides
                 require(unsupported.isEmpty()) { "$description cannot override fields $unsupported" }
                 val definition = definitions.getOrPut(name) { readDefinition("${kind}s", name) }
                 val resolved = mapper.valueToTree<ObjectNode>(definition)
                 for (field in fields) {
-                    val overrides = entry.get(field)
+                    val overrides = entry.path(field)
+                    if (field in textOverrides) {
+                        require(overrides.isString && overrides.asString().isNotBlank()) {
+                            "$description must supply nonblank text for '$field'"
+                        }
+                        resolved.set(field, overrides)
+                        continue
+                    }
                     require(overrides is ObjectNode) { "$description must supply an object for '$field'" }
                     val defaults = resolved.get(field)
                     require(defaults == null || defaults is ObjectNode) { "$description needs object defaults for '$field'" }
@@ -106,6 +148,7 @@ class AppCatalogue(val apps: List<App>) {
     enum class Access {
         @JsonProperty("authenticated") AUTHENTICATED,
         @JsonProperty("manage-club-settings") MANAGE_CLUB_SETTINGS,
+        @JsonProperty("manage-resources") MANAGE_RESOURCES,
     }
 
     data class App(
@@ -116,7 +159,13 @@ class AppCatalogue(val apps: List<App>) {
         @get:JsonProperty(access = JsonProperty.Access.WRITE_ONLY) val access: Access = Access.AUTHENTICATED,
     )
 
-    data class Page(val id: String, val label: String, val layout: String, val regions: Map<String, List<Component>>)
+    data class Page(
+        val id: String,
+        val label: String,
+        val layout: String,
+        val regions: Map<String, List<Component>>,
+        @get:JsonProperty(access = JsonProperty.Access.WRITE_ONLY) val access: Access = Access.AUTHENTICATED,
+    )
     data class Menu(val sections: List<MenuSection> = emptyList())
     data class MenuSection(val id: String, val label: String, val pageIds: List<String>)
 
