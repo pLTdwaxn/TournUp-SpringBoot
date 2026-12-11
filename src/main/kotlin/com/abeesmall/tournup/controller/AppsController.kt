@@ -12,6 +12,7 @@ import com.abeesmall.tournup.security.canManageResources
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.rest.core.config.RepositoryRestConfiguration
 import org.springframework.data.rest.core.mapping.ResourceMappings
+import org.springframework.hateoas.LinkRelation
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
@@ -34,9 +35,12 @@ class AppsController(
     private val settingsPaths = settings.entries().filter { it.section in settingsSections }.mapNotNull { entry ->
         entry.settingsPath?.let { entry.section to it }
     }.toMap()
-    private val resourcePaths = mappings.asSequence().filter { it.isExported }
-        .associate { it.rel.value() to "$resourcesHref${it.path}" }
+    private val resources = mappings.asSequence().filter { it.isExported }.associateBy { it.rel.value() }
     private val apps = catalogue.apps.map { app ->
+        for (page in app.pages) {
+            val resource = page.recordRoute?.resource ?: continue
+            require(resource in resources) { "Page '${app.id}/${page.id}' references unknown record resource '$resource'" }
+        }
         app.mapLinks { name, link -> resolveLink(app, name, link) }
     }
 
@@ -45,16 +49,24 @@ class AppsController(
         val sources = listOf(link.href != null, link.resource != null, link.clubSettingsSection != null, link.resourceIndex)
         require(sources.count { it } == 1) { "$description needs exactly one link source" }
         require(link.sort.isEmpty() || link.resource != null) { "$description needs a resource to specify sort order" }
+        require(link.search == null || link.resource != null) { "$description needs a resource to specify a search" }
         val href = when {
             link.href != null -> {
                 require(link.href == "/api" || link.href.startsWith("/api/")) { "$description needs a local /api path" }
                 link.href
             }
             link.resource != null -> {
-                val path = requireNotNull(resourcePaths[link.resource]) {
+                val resource = requireNotNull(resources[link.resource]) {
                     "$description references unknown resource '${link.resource}'"
                 }
-                UriComponentsBuilder.fromPath(path).apply {
+                val searchPath = link.search?.let { name ->
+                    val mappings = resource.searchResourceMappings
+                    val search = requireNotNull(mappings.getExportedMethodMappingForRel(LinkRelation.of(name))) {
+                        "$description references unknown search '$name' on '${link.resource}'"
+                    }
+                    "${mappings.path}${search.path}"
+                }.orEmpty()
+                UriComponentsBuilder.fromPath("$resourcesHref${resource.path}$searchPath").apply {
                     link.sort.forEach { queryParam("sort", it) }
                 }.build().encode().toUriString()
             }

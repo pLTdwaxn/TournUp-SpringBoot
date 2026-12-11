@@ -98,6 +98,39 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                   "props": {"labelField":"name","toolbarActions":[]},
                   "links": {"collection":{"resource":"players","href":"/api/data/players?sort=name,asc&sort=username,asc"}}
                 }]}
+              }, {
+                "id": "record-detail",
+                "label": "Details",
+                "labelFromRecord": "name",
+                "labelDisplay": "show",
+                "layout": "main-and-side",
+                "recordRoute": {},
+                "regions": {"main":[{"type":"record-fields","props":{},"links":{}}],"side":[]}
+              }, {
+                "id": "tournament-detail",
+                "label": "Tournament",
+                "labelFromRecord": "name",
+                "labelDisplay": "show",
+                "layout": "main-and-side",
+                "recordRoute": {"resource":"tournaments"},
+                "regions": {
+                  "main": [{
+                    "type": "record-fields",
+                    "props": {"fieldGroups":[
+                      {"id":"overview","label":"Overview","fields":["name","description"]},
+                      {"id":"identifier","label":"Identifier","fields":["slug"]}
+                    ]},
+                    "links": {}
+                  }],
+                  "side": [{
+                    "type": "related-records",
+                    "props": {"labelField":"name","label":"Seasons","query":{"nanoId":{"fromRecord":"nanoId"}}},
+                    "links": {"collection":{
+                      "resource":"seasons",
+                      "href":"/api/data/seasons/search/by-tournament?sort=fromYear,asc&sort=name,asc&sort=nanoId,asc"
+                    }}
+                  }]
+                }
               }],
               "menu": {"sections": [
                 {"id":"tournament","label":"Tournament","pageIds":["schedule"]},

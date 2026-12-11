@@ -165,8 +165,14 @@ class AppCatalogue(val apps: List<App>) {
         val layout: String,
         val regions: Map<String, List<Component>>,
         val labelDisplay: String = "show",
+        @get:JsonInclude(JsonInclude.Include.NON_NULL) val labelFromRecord: String? = null,
+        @get:JsonInclude(JsonInclude.Include.NON_NULL) val recordRoute: RecordRoute? = null,
         @get:JsonProperty(access = JsonProperty.Access.WRITE_ONLY) val access: Access = Access.AUTHENTICATED,
     )
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    data class RecordRoute(val resource: String? = null)
+
     data class Menu(val sections: List<MenuSection> = emptyList())
     data class MenuSection(val id: String, val label: String, val pageIds: List<String>)
 
@@ -182,6 +188,7 @@ class AppCatalogue(val apps: List<App>) {
         val resource: String? = null,
         val clubSettingsSection: String? = null,
         @get:JsonProperty(access = JsonProperty.Access.WRITE_ONLY) val resourceIndex: Boolean = false,
+        @get:JsonProperty(access = JsonProperty.Access.WRITE_ONLY) val search: String? = null,
         @get:JsonProperty(access = JsonProperty.Access.WRITE_ONLY) val sort: List<String> = emptyList(),
     )
 
@@ -190,6 +197,9 @@ class AppCatalogue(val apps: List<App>) {
         for (app in apps) {
             val pageIds = app.pages.map(Page::id)
             requireUniqueIds("Pages in '${app.id}'", pageIds)
+            requireUniqueIds("Record routes in '${app.id}'", app.pages.mapNotNull { page ->
+                page.recordRoute?.let { it.resource ?: "*" }
+            })
             requireUniqueIds("Menu sections in '${app.id}'", app.menu.sections.map(MenuSection::id))
             for (section in app.menu.sections) {
                 val missing = section.pageIds - pageIds.toSet()
@@ -198,6 +208,9 @@ class AppCatalogue(val apps: List<App>) {
             for (page in app.pages) {
                 require(page.labelDisplay == "show" || page.labelDisplay == "hide") {
                     "Page '${app.id}/${page.id}' needs labelDisplay to be 'show' or 'hide'"
+                }
+                require(page.labelFromRecord == null || (page.recordRoute != null && page.labelFromRecord.isNotBlank())) {
+                    "Page '${app.id}/${page.id}' needs a record route and a nonblank field for labelFromRecord"
                 }
                 require(page.regions.values.flatten().none { it.type.isBlank() }) {
                     "Page '${app.id}/${page.id}' has a component with a blank type"

@@ -1,0 +1,9 @@
+id: record-detail
+label: Details
+labelFromRecord: name
+layout: main-and-side
+recordRoute: {}
+regions:
+  main:
+    - ref: record-fields
+  side: []

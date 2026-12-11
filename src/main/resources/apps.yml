@@ -36,3 +36,5 @@ tournup:
         - ref: data-viewer
         - ref: ranking
         - ref: enrolment
+        - ref: record-detail
+        - ref: tournament-detail

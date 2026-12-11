@@ -164,7 +164,17 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
         assertTrue(!child.has("tournament"))
         mvc.perform(get("/api/data/seasons/${child["id"].asString()}").with(manager()))
             .andExpect(status().isOk).andExpect(jsonPath("$.fromYear").value(2027))
-        mvc.perform(get("/api/data/seasons/search/by-tournament").param("nanoId", parent["nanoId"].asString()).with(manager()))
+        val manifest = mapper.readTree(mvc.perform(get("/club/api/apps").contextPath("/club").with(manager()))
+            .andExpect(status().isOk).andReturn().response.contentAsString)
+        val tournamentApp = manifest["apps"].first { it["id"].asString() == "tournament-manager" }
+        val tournamentDetail = tournamentApp["pages"].first { it["id"].asString() == "tournament-detail" }
+        val relatedSeasons = tournamentDetail.at("/regions/side/0")
+        val sourceField = relatedSeasons.at("/props/query/nanoId/fromRecord").asString()
+        val currentRecord = mapper.readTree(mvc.perform(get("/api/data/tournaments/${parent["id"].asString()}").with(manager()))
+            .andExpect(status().isOk).andReturn().response.contentAsString)
+        assertEquals(parent["name"].asString(), currentRecord[tournamentDetail["labelFromRecord"].asString()].asString())
+        val relatedHref = URI.create(relatedSeasons.at("/links/collection/href").asString())
+        mvc.perform(get(relatedHref).contextPath("/club").param("nanoId", currentRecord[sourceField].asString()).with(manager()))
             .andExpect(status().isOk).andExpect(jsonPath("$._embedded.seasons[0].id").value(child["id"].asString()))
         mvc.perform(get("/api/data/seasons/search/by-tournament-and-name")
             .param("nanoId", parent["nanoId"].asString()).param("q", "2027").with(manager()))
