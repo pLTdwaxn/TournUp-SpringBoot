@@ -4,8 +4,6 @@ layout: single-column
 regions:
   main:
     - ref: resource-list
-      props:
-        toolbarActions: []
       links:
         collection:
           resource: players

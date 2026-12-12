@@ -95,7 +95,7 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                 "layout": "single-column",
                 "regions": {"main":[{
                   "type": "resource-list",
-                  "props": {"labelField":"name","toolbarActions":[]},
+                  "props": {"labelField":"name"},
                   "links": {"collection":{"resource":"players","href":"/api/data/players?sort=name,asc&sort=username,asc"}}
                 }]}
               }, {

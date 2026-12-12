@@ -2,7 +2,6 @@ package com.abeesmall.tournup.controller
 
 import com.abeesmall.tournup.config.AppCatalogue
 import com.abeesmall.tournup.config.AppCatalogue.Access
-import com.abeesmall.tournup.config.AppCatalogue.ActionSource
 import com.abeesmall.tournup.config.AppCatalogue.App
 import com.abeesmall.tournup.config.AppCatalogue.Component
 import com.abeesmall.tournup.config.AppCatalogue.Link
@@ -106,7 +105,11 @@ class AppsController(
         val visible = pages.filter { it.access.allows(authentication) }.map { page ->
             page.copy(
                 actions = page.actions.filter { it.access.allows(authentication) },
-                regions = page.regions.mapValues { (_, components) -> components.map { it.visibleActions(authentication) } },
+                regions = page.regions.mapValues { (_, components) ->
+                    components.map { component ->
+                        component.copy(actions = component.actions.filter { it.access.allows(authentication) })
+                    }
+                },
             )
         }
         if (visible.size == pages.size) return copy(pages = visible)
@@ -115,26 +118,6 @@ class AppsController(
             section.copy(pageIds = section.pageIds.filter { it in pageIds })
         }.filter { it.pageIds.isNotEmpty() }
         return copy(pages = visible, menu = menu.copy(sections = sections))
-    }
-
-    private fun Component.visibleActions(authentication: Authentication): Component {
-        if (actions.isEmpty()) return this
-        val visible = actions.filter { it.access.allows(authentication) }
-        if (type != "resource-list" || actions.none { it.target.source == ActionSource.SELECTION }) {
-            return copy(actions = visible)
-        }
-        // Older Web clients still read selection actions from the table props.
-        val toolbar = visible.filter { it.target.source == ActionSource.SELECTION }.map { action ->
-            mapOf(
-                "id" to action.id,
-                "label" to action.label,
-                "presentation" to action.presentation,
-                "requiresSelection" to action.requiresSelection,
-                "fields" to action.fields,
-                "submit" to action.submit,
-            )
-        }
-        return copy(actions = visible, props = props + ("toolbarActions" to toolbar))
     }
 
     private fun App.mapLinks(transform: (String, Link) -> Link): App = copy(

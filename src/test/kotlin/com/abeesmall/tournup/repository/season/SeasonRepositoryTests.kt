@@ -3,7 +3,6 @@ package com.abeesmall.tournup.repository.season
 import com.abeesmall.tournup.TestcontainersConfiguration
 import com.abeesmall.tournup.model.season.Season
 import com.abeesmall.tournup.model.tournament.Tournament
-import com.abeesmall.tournup.repository.audit.LatestAuditReader
 import com.abeesmall.tournup.repository.tournament.TournamentRepository
 import jakarta.persistence.EntityManager
 import java.util.UUID
@@ -12,6 +11,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.hibernate.envers.AuditReaderFactory
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -32,7 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate
 @AutoConfigureTestDatabase(
     replace = AutoConfigureTestDatabase.Replace.NONE,
 )
-@Import(TestcontainersConfiguration::class, LatestAuditReader::class)
+@Import(TestcontainersConfiguration::class)
 class SeasonRepositoryTests {
     @Autowired
     lateinit var seasons: SeasonRepository
@@ -45,9 +45,6 @@ class SeasonRepositoryTests {
 
     @Autowired
     lateinit var jdbc: JdbcTemplate
-
-    @Autowired
-    lateinit var auditReader: LatestAuditReader
 
     @Autowired
     lateinit var transactionManager: PlatformTransactionManager
@@ -141,24 +138,6 @@ class SeasonRepositoryTests {
         assertEquals("Updated season", reloaded.name)
         assertEquals("updated-season", reloaded.slug)
         assertEquals(2027, reloaded.fromYear)
-    }
-
-    @Test
-    fun `naming context query includes only the requested tournament`() {
-        val tournament = newTournament()
-        val other = newTournament()
-        val later = seasons.saveAndFlush(newSeason(tournament, fromYear = 2027))
-        val earlier = seasons.saveAndFlush(
-            newSeason(tournament, name = "2026 S2", slug = "2026-s2"),
-        )
-        seasons.saveAndFlush(newSeason(other, name = "Other season", slug = "other-season"))
-        entityManager.clear()
-
-        assertEquals(
-            listOf(earlier.id, later.id),
-            seasons.findAllByTournamentIdOrderByFromYearAscNameAsc(tournament.id)
-                .map { it.id },
-        )
     }
 
     @Test
@@ -273,10 +252,6 @@ class SeasonRepositoryTests {
                 seasons.saveAndFlush(newSeason(newTournament()))
             },
         )
-        val createdAudit = assertNotNull(
-            auditReader.findLatest(Season::class.java, listOf(saved.id))[saved.id],
-        )
-
         transaction.executeWithoutResult {
             val season = seasons.findByNanoId(saved.nanoId)!!
             season.name = "2027 S1"
@@ -284,10 +259,13 @@ class SeasonRepositoryTests {
             season.fromYear = 2027
         }
 
-        val updatedAudit = assertNotNull(
-            auditReader.findLatest(Season::class.java, listOf(saved.id))[saved.id],
-        )
-        assertTrue(updatedAudit.revision > createdAudit.revision)
+        transaction.executeWithoutResult {
+            val audit = AuditReaderFactory.get(entityManager)
+            val names = audit.getRevisions(Season::class.java, saved.id).map { revision ->
+                audit.find(Season::class.java, saved.id, revision).name
+            }
+            assertEquals(listOf("2026 S1", "2027 S1"), names)
+        }
     }
 
     private fun newTournament(): Tournament =

@@ -18,13 +18,14 @@ class SeasonEnrolmentTests : DataRestIntegrationTestSupport() {
     fun `enrolment advertises a toolbar modal that requires one season and picks multiple players`() {
         val page = "$.apps[1].pages[3]"
         val list = "$page.regions.main[0]"
-        val action = "$list.props.toolbarActions[0]"
+        val action = "$list.actions[0]"
         val response = mvc.perform(get("/tournup/api/apps").contextPath("/tournup").with(manager(tournamentManager)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.apps[1].menu.sections[0].id").value("tournament"))
             .andExpect(jsonPath("$.apps[1].menu.sections[0].pageIds[1]").value("enrolment"))
             .andExpect(jsonPath("$list.props.view").value("table"))
             .andExpect(jsonPath("$list.props.selection.mode").value("multiple"))
+            .andExpect(jsonPath("$list.props.toolbarActions").doesNotExist())
             .andExpect(jsonPath("$list.links.collection.resource").value("seasons"))
             .andExpect(jsonPath("$list.links.players.resource").value("players"))
             .andExpect(jsonPath("$list.links.enrol.href").value("/tournup$path"))
@@ -41,8 +42,8 @@ class SeasonEnrolmentTests : DataRestIntegrationTestSupport() {
             .andExpect(jsonPath("$action.submit.link").value("enrol"))
             .andExpect(jsonPath("$action.submit.body.seasonId.fromSelection").value("id"))
             .andExpect(jsonPath("$action.submit.body.playerIds.fromField").value("playerIds"))
-            .andExpect(jsonPath("$list.actions[0].target.resource").value("seasons"))
-            .andExpect(jsonPath("$list.actions[0].target.source").value("selection"))
+            .andExpect(jsonPath("$action.target.resource").value("seasons"))
+            .andExpect(jsonPath("$action.target.source").value("selection"))
             .andReturn().response.contentAsString
 
         val detail = mapper.readTree(response).at("/apps/1/pages").single { it.path("id").asString() == "season-detail" }

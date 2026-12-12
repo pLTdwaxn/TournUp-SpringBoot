@@ -76,11 +76,7 @@ class AppCatalogueConfiguration {
                 recordResource = page.path("recordRoute").get("resource")?.takeIf(JsonNode::isString)?.asString(),
             )
         } + regions.flatten().mapNotNull { component ->
-            val description = "Component '${component.path("type").asString()}'"
-            val actions = component.get("actions")
-            val toolbarActions = component.path("props").get("toolbarActions")
-            require(actions == null || toolbarActions == null) { "$description declares both actions and toolbarActions" }
-            actionList(component, description, actions ?: toolbarActions)
+            actionList(component, "Component '${component.path("type").asString()}'", component.get("actions"))
         }
         source.resolveActions(actionLists, mapper)
         return mapper.treeToValue(catalogue, AppCatalogue::class.java).also(::validateActionTargets)

@@ -18,7 +18,6 @@ import org.springframework.data.rest.core.mapping.ResourceMappings
 import org.springframework.data.rest.core.mapping.ResourceMetadata
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
-import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.KotlinModule
 
@@ -71,9 +70,8 @@ class AppCatalogueTests {
                       regions:
                         main:
                           - type: resource-list
-                            props:
-                              toolbarActions:
-                                - ref: enrol-players
+                            actions:
+                              - ref: enrol-players
                             links:
                               enrol: { href: /api/tournament-manager/enrolments }
             """.trimIndent(),
@@ -107,23 +105,27 @@ class AppCatalogueTests {
                         main:
                           - type: resource-list
                             props:
-                              toolbarActions:
-                                - ref: associate-one
-                                - ref: associate-many
+                              view: table
+                              selection: { mode: multiple }
+                            actions:
+                              - ref: associate-one
+                                target: { resource: seasons, source: selection }
+                              - ref: associate-many
+                                target: { resource: seasons, source: selection }
                             links:
+                              collection: { resource: seasons }
                               targets: { resource: players }
                               associate: { href: /api/tournament-manager/enrolments }
             """.trimIndent(),
         )
         val catalogue = AppCatalogueConfiguration().appCatalogue(FileSystemResource(file), mapper)
         val component = catalogue.apps.single().pages.single().regions.getValue("main").single()
-        val actions = mapper.valueToTree<JsonNode>(component.props).path("toolbarActions")
-        assertEquals(listOf("single", "multiple"), actions.asSequence().map { it.at("/fields/0/selection").asString() }.toList())
-        assertEquals("targetId", actions.at("/0/submit/body/targetId/fromField").asString())
-        assertEquals("targetIds", actions.at("/1/submit/body/targetIds/fromField").asString())
+        val actions = component.actions
+        assertEquals(listOf("single", "multiple"), actions.map { it.fields.single().path("selection").asString() })
+        assertEquals("targetId", requireNotNull(actions[0].submit).body.getValue("targetId").path("fromField").asString())
+        assertEquals("targetIds", requireNotNull(actions[1].submit).body.getValue("targetIds").path("fromField").asString())
         for (action in actions) {
-            assertEquals(1, action.at("/requiresSelection/min").asInt())
-            assertEquals(1, action.at("/requiresSelection/max").asInt())
+            assertEquals(AppCatalogue.SelectionBounds(1, 1), action.requiresSelection)
         }
     }
 

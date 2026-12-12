@@ -47,7 +47,6 @@ class SecurityConfiguration {
                     "/api/auth/csrf/",
                     "/api/auth/login/",
                 ).permitAll()
-                .requestMatchers("/api/seasons/naming-context/").hasAnyRole(*resourceManagerRoles)
                 .requestMatchers(HttpMethod.POST, SEASON_ENROLMENTS_PATH).hasAnyRole(*resourceManagerRoles)
                 .anyRequest().authenticated()
         }

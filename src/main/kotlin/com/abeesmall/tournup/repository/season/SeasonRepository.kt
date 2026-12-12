@@ -34,9 +34,6 @@ interface SeasonRepository : JpaRepository<Season, UUID> {
     override fun delete(entity: Season)
 
     @RestResource(exported = false)
-    fun findAllByTournamentIdOrderByFromYearAscNameAsc(tournamentId: UUID): List<Season>
-
-    @RestResource(exported = false)
     @Modifying
     @Query(value = """
         INSERT INTO season_enrolments (season_id, player_id)

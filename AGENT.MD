@@ -5,18 +5,17 @@ Flyway migrations, and Hibernate Envers auditing. Gradle Kotlin DSL builds the p
 
 ## Application structure
 
-Base package: `src/main/kotlin/com/abeesmall/tournup/`.
-Domain code is organised by responsibility, then resource (`season`, `tournament`):
+The base package is `src/main/kotlin/com/abeesmall/tournup/`.
+Domain code is organised by responsibility, then by resource.
 
 | Directory | Responsibility |
 | --- | --- |
-| `controller/` | HTTP routes, request validation, exception mapping, response status |
-| `service/` | Transactional domain operations, projections, shared query/response helpers |
-| `model/` | JPA entities and persistence invariants; no UI annotations |
-| `repository/` | Persistence queries, including latest audit reads |
-| `dto/` | Request/response contracts and UI field policies |
-| `manifest/` | Resource registrations, field catalogues, and view definitions |
-| `ui/` | Shared manifest resolver, resource registry, and published layout handling |
+| `config/` | Spring Data REST configuration and write handling, app catalogue loading, and settings discovery |
+| `controller/` | API and app discovery, plus specialised HTTP endpoints |
+| `service/` | Transactional domain operations |
+| `model/` | JPA entities, persistence invariants, and public identifiers |
+| `repository/` | Persistence queries and repository API exposure |
+| `dto/` | Selected API data types |
 | `validation/` | Shared validation annotations and constraints |
 | `auth/`, `security/` | Authentication adapters, sessions, CSRF, and permission rules |
 | `audit/` | Envers revisions and actor attribution |
@@ -28,28 +27,25 @@ Domain code is organised by responsibility, then resource (`season`, `tournament
 
 - Tenant data lives in separate databases accessed through dedicated database roles.
   Resolve the authenticated tenant's catalog binding before selecting its connections.
-- Credential references identify secrets; credentials are resolved separately from catalog metadata.
-- The backend supplies UI manifests. Resource registrations declare operations and views;
-  the shared resolver combines them with DTO field policies and request context.
-- The feature application (currently `tournament-manager`) is distinct from the web client.
-- Record responses use `manifest`, `item`, and `included`; collections use `manifest`,
-  `items`, `pagination`, and `included`. Reference selectors use lightweight cursor lookups.
-- Audit metadata is permission-controlled. Enrich write responses after the service
-  transaction commits so the Envers revision exists.
+- Credential references identify secrets that are resolved separately from catalog metadata.
+- `GET /api` discovers `/api/apps`, `/api/data`, and club settings when permitted.
+- Spring Data REST serves explicitly annotated repositories under `/api/data` using HAL.
+  Start a new resource with an entity, migration, and repository. Export it with
+  `@RepositoryRestResource` and follow the existing public identifier conventions.
+- `/api/apps` supplies YAML-defined apps, menus, pages, layouts, components, and actions.
+  `pages/record-detail.yml` owns shared record detail content and resource-specific overrides.
+- Spring Security enforces endpoint permissions. The app manifest filters action visibility.
+- Hibernate Envers records revisions for audited entities and attributes them to the current actor.
 
 ## Other key paths
 
-- `src/main/resources/db/migration/`: tenant database migrations.
-- `src/main/resources/db/catalog/`: catalog database migrations.
-- `src/main/resources/db/seed/`: explicit seed SQL.
-- `src/main/resources/application*.properties`: Spring profile configuration.
-- `src/test/kotlin/`: tests mirroring application packages; controller tests use doubles,
-  while PostgreSQL persistence tests use Testcontainers.
-- `src/tools/`: one-shot Kotlin tools, including the `seedTournaments` Gradle task.
-- `examples/api/`: readable API contract samples.
-- `compose.dev.yaml`: local PostgreSQL; run the application natively for development.
-- `compose.yaml`, `compose.openbao-preview.yaml`, `deploy/`: container deployment and OpenBao Agent configuration.
-- `.github/workflows/build.yml`: CI build, tests, image build, and registry publishing.
+- `src/main/resources/db/migration/` holds tenant migrations. `db/catalog/` and `db/seed/` hold catalog migrations and seed SQL.
+- `src/main/resources/application*.properties` holds Spring profile configuration.
+- `src/test/kotlin/` mirrors the application packages. PostgreSQL integration tests use Testcontainers.
+- `src/tools/` contains command-line tools, including the `seedTournaments` Gradle task.
+- `compose.dev.yaml` runs local PostgreSQL for native application development.
+- `compose.yaml`, `compose.openbao-preview.yaml`, and `deploy/` configure deployment and OpenBao Agent.
+- `.github/workflows/build.yml` runs CI and publishes container images.
 
 ## Working conventions
 

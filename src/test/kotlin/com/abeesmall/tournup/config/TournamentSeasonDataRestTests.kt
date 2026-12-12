@@ -9,7 +9,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.flywaydb.core.Flyway
-import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.endsWith
 import org.hamcrest.Matchers.matchesPattern
 import org.mockito.Mockito.verifyNoInteractions
@@ -227,35 +226,12 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
         val season = season(tournament)
         val tournamentPath = "/api/tournaments/${tournament["id"].asString()}/"
         for (path in listOf("/api/tournaments/", tournamentPath, "${tournamentPath}seasons/", "/api/tournaments/lookup/",
-            "/api/seasons/", "/api/seasons/${season["id"].asString()}/edit/", "/api/seasons/create/", "/api/ui/resources/")) {
+            "/api/seasons/", "/api/seasons/${season["id"].asString()}/edit/", "/api/seasons/create/",
+            "/api/seasons/naming-context/", "/api/ui/resources/")) {
             mvc.perform(get(path).with(manager())).andExpect(status().isNotFound)
         }
         mvc.perform(post("/api/seasons/").with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
             .andExpect(status().isNotFound)
-    }
-
-    @Test
-    fun `managers can still get season naming context for the selected tournament`() {
-        val parent = tournament()
-        season(parent, "2027 S3")
-        season(parent, "2027 S1")
-        season(parent, "2028 S1", fromYear = 2028)
-        season(tournament(), "2027 S2")
-        val path = "/api/seasons/naming-context/"
-        val staleLocator = "old-tournament-${parent["nanoId"].asString()}"
-        for (role in listOf("ROLE_SUPER_ADMIN", "ROLE_CLUB_MANAGER", "ROLE_TOURNAMENT_MANAGER")) {
-            mvc.perform(get(path).param("tournamentId", staleLocator).with(manager(principal.copy(authorities = setOf(role)))))
-                .andExpect(status().isOk)
-                .andExpect(jsonPath("$.tournamentId").value(parent["id"].asString()))
-                .andExpect(jsonPath("$.existingNamesByYear.2027").value(contains("2027 S1", "2027 S3")))
-                .andExpect(jsonPath("$.existingNamesByYear.2028").value(contains("2028 S1")))
-        }
-        val reader = manager(principal.copy(authorities = setOf("ROLE_PLAYER")))
-        mvc.perform(get(path).param("tournamentId", staleLocator).with(reader)).andExpect(status().isForbidden)
-        mvc.perform(head(path).param("tournamentId", staleLocator).with(reader)).andExpect(status().isForbidden)
-        mvc.perform(get(path).with(manager())).andExpect(status().isBadRequest)
-        mvc.perform(get(path).param("tournamentId", "invalid").with(manager())).andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.errors.tournamentId[0]").value("Expected a slug-nanoID resource identifier"))
     }
 
     @Test
@@ -358,8 +334,6 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
             whenever(tenantDataSource.forTenant(other.tenantId)).thenReturn(otherDataSource)
             val locator = first["id"].asString()
             mvc.perform(get("/api/data/tournaments/$locator").with(manager(other))).andExpect(status().isNotFound)
-            mvc.perform(get("/api/seasons/naming-context/").param("tournamentId", locator).with(manager(other)))
-                .andExpect(status().isNotFound).andExpect(jsonPath("$.detail").value("Tournament not found"))
             mvc.perform(get("/api/data/tournaments/old-${first["nanoId"].asString()}").with(manager(other)))
                 .andExpect(status().isNotFound).andExpect(header().doesNotExist("Location"))
             mvc.perform(post("/api/data/seasons").with(manager(other)).with(csrf()).contentType(MediaType.APPLICATION_JSON)

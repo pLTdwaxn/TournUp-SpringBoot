@@ -93,7 +93,6 @@ class Season {
     @get:JsonProperty(value = "id", access = JsonProperty.Access.READ_ONLY)
     val locator: String get() = ResourceIdentifiers.locator(slug, nanoId)
 
-    // Keep the Kotlin name distinct from the naming-context query on the parent's UUID.
     @get:JsonProperty(value = "tournamentId", access = JsonProperty.Access.READ_ONLY)
     val tournamentLocator: String? get() = if (this::tournament.isInitialized) tournament.locator else null
 }
