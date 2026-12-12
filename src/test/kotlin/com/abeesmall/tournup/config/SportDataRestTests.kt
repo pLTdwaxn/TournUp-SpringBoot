@@ -91,7 +91,7 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
               }, {
                 "id": "ranking",
                 "label": "Ranking",
-                "labelDisplay": "hide",
+                "labelDisplay": "show",
                 "layout": "single-column",
                 "regions": {"main":[{
                   "type": "resource-list",
@@ -131,6 +131,18 @@ class SportDataRestTests : DataRestIntegrationTestSupport() {
                     }}
                   }]
                 }
+              }, {
+                "id": "season-detail",
+                "label": "Season",
+                "labelFromRecord": "name",
+                "labelDisplay": "show",
+                "layout": "main-and-side",
+                "recordRoute": {"resource":"seasons"},
+                "links": {
+                  "players":{"resource":"players","href":"/api/data/players?sort=name,asc&sort=username,asc"},
+                  "enrol":{"href":"/api/tournament-manager/enrolments"}
+                },
+                "regions": {"main":[{"type":"record-fields","props":{},"links":{}}],"side":[]}
               }],
               "menu": {"sections": [
                 {"id":"tournament","label":"Tournament","pageIds":["schedule"]},

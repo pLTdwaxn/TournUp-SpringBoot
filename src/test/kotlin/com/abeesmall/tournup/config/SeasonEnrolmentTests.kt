@@ -1,6 +1,7 @@
 package com.abeesmall.tournup.config
 
 import java.util.UUID
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
@@ -18,11 +19,10 @@ class SeasonEnrolmentTests : DataRestIntegrationTestSupport() {
         val page = "$.apps[1].pages[3]"
         val list = "$page.regions.main[0]"
         val action = "$list.props.toolbarActions[0]"
-        mvc.perform(get("/tournup/api/apps").contextPath("/tournup").with(manager(tournamentManager)))
+        val response = mvc.perform(get("/tournup/api/apps").contextPath("/tournup").with(manager(tournamentManager)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.apps[1].menu.sections[0].id").value("tournament"))
             .andExpect(jsonPath("$.apps[1].menu.sections[0].pageIds[1]").value("enrolment"))
-            .andExpect(jsonPath("$page.labelDisplay").value("hide"))
             .andExpect(jsonPath("$list.props.view").value("table"))
             .andExpect(jsonPath("$list.props.selection.mode").value("multiple"))
             .andExpect(jsonPath("$list.links.collection.resource").value("seasons"))
@@ -41,6 +41,16 @@ class SeasonEnrolmentTests : DataRestIntegrationTestSupport() {
             .andExpect(jsonPath("$action.submit.link").value("enrol"))
             .andExpect(jsonPath("$action.submit.body.seasonId.fromSelection").value("id"))
             .andExpect(jsonPath("$action.submit.body.playerIds.fromField").value("playerIds"))
+            .andExpect(jsonPath("$list.actions[0].target.resource").value("seasons"))
+            .andExpect(jsonPath("$list.actions[0].target.source").value("selection"))
+            .andReturn().response.contentAsString
+
+        val detail = mapper.readTree(response).at("/apps/1/pages").single { it.path("id").asString() == "season-detail" }
+        val titleAction = detail.path("actions").single { it.path("id").asString() == "enrol" }
+        assertEquals("/tournup$path", detail.at("/links/enrol/href").asString())
+        assertEquals("/tournup/api/data/players?sort=name,asc&sort=username,asc", detail.at("/links/players/href").asString())
+        assertEquals("record", titleAction.at("/target/source").asString())
+        assertEquals("id", titleAction.at("/submit/body/seasonId/fromRecord").asString())
     }
 
     @Test

@@ -2,7 +2,9 @@ package com.abeesmall.tournup.controller
 
 import com.abeesmall.tournup.config.AppCatalogue
 import com.abeesmall.tournup.config.AppCatalogue.Access
+import com.abeesmall.tournup.config.AppCatalogue.ActionSource
 import com.abeesmall.tournup.config.AppCatalogue.App
+import com.abeesmall.tournup.config.AppCatalogue.Component
 import com.abeesmall.tournup.config.AppCatalogue.Link
 import com.abeesmall.tournup.config.AppCatalogue.Page
 import com.abeesmall.tournup.config.ClubSettingResources
@@ -38,8 +40,11 @@ class AppsController(
     private val resources = mappings.asSequence().filter { it.isExported }.associateBy { it.rel.value() }
     private val apps = catalogue.apps.map { app ->
         for (page in app.pages) {
-            val resource = page.recordRoute?.resource ?: continue
-            require(resource in resources) { "Page '${app.id}/${page.id}' references unknown record resource '$resource'" }
+            val declared = listOfNotNull(page.recordRoute?.resource, page.resource) +
+                page.regions.values.flatten().mapNotNull(Component::resource)
+            for (resource in declared) {
+                require(resource in resources) { "Page '${app.id}/${page.id}' references unknown resource '$resource'" }
+            }
         }
         app.mapLinks { name, link -> resolveLink(app, name, link) }
     }
@@ -98,8 +103,13 @@ class AppsController(
     }
 
     private fun App.visiblePages(authentication: Authentication): App {
-        val visible = pages.filter { it.access.allows(authentication) }
-        if (visible.size == pages.size) return this
+        val visible = pages.filter { it.access.allows(authentication) }.map { page ->
+            page.copy(
+                actions = page.actions.filter { it.access.allows(authentication) },
+                regions = page.regions.mapValues { (_, components) -> components.map { it.visibleActions(authentication) } },
+            )
+        }
+        if (visible.size == pages.size) return copy(pages = visible)
         val pageIds = visible.map(Page::id).toSet()
         val sections = menu.sections.map { section ->
             section.copy(pageIds = section.pageIds.filter { it in pageIds })
@@ -107,13 +117,36 @@ class AppsController(
         return copy(pages = visible, menu = menu.copy(sections = sections))
     }
 
+    private fun Component.visibleActions(authentication: Authentication): Component {
+        if (actions.isEmpty()) return this
+        val visible = actions.filter { it.access.allows(authentication) }
+        if (type != "resource-list" || actions.none { it.target.source == ActionSource.SELECTION }) {
+            return copy(actions = visible)
+        }
+        // Older Web clients still read selection actions from the table props.
+        val toolbar = visible.filter { it.target.source == ActionSource.SELECTION }.map { action ->
+            mapOf(
+                "id" to action.id,
+                "label" to action.label,
+                "presentation" to action.presentation,
+                "requiresSelection" to action.requiresSelection,
+                "fields" to action.fields,
+                "submit" to action.submit,
+            )
+        }
+        return copy(actions = visible, props = props + ("toolbarActions" to toolbar))
+    }
+
     private fun App.mapLinks(transform: (String, Link) -> Link): App = copy(
         pages = pages.map { page ->
-            page.copy(regions = page.regions.mapValues { (_, components) ->
-                components.map { component ->
-                    component.copy(links = component.links.mapValues { (name, link) -> transform(name, link) })
-                }
-            })
+            page.copy(
+                links = page.links.mapValues { (name, link) -> transform(name, link) },
+                regions = page.regions.mapValues { (_, components) ->
+                    components.map { component ->
+                        component.copy(links = component.links.mapValues { (name, link) -> transform(name, link) })
+                    }
+                },
+            )
         },
     )
 }

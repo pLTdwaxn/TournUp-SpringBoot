@@ -81,7 +81,7 @@ class AppCatalogueTests {
         val failure = assertFailsWith<IllegalArgumentException> {
             AppCatalogueConfiguration().appCatalogue(FileSystemResource(file), mapper)
         }
-        assertTrue(failure.message.orEmpty().contains("Toolbar action 'enrol' references unknown component link \"players\""))
+        assertTrue(failure.message.orEmpty().contains("Toolbar action 'enrol' references unknown link \"players\""))
     }
 
     @Test
@@ -125,6 +125,56 @@ class AppCatalogueTests {
             assertEquals(1, action.at("/requiresSelection/min").asInt())
             assertEquals(1, action.at("/requiresSelection/max").asInt())
         }
+    }
+
+    @Test
+    fun `enrolment uses the same modal template for the open season and a selected season`() {
+        val catalogue = AppCatalogueConfiguration().appCatalogue(ClassPathResource("apps.yml"), mapper)
+        val pages = catalogue.apps.single { it.id == "tournament-manager" }.pages.associateBy { it.id }
+        val title = pages.getValue("season-detail").actions.single { it.id == "enrol" }
+        val toolbar = pages.getValue("enrolment").regions.getValue("main").single().actions.single()
+
+        assertEquals(AppCatalogue.ActionTarget("seasons", AppCatalogue.ActionSource.RECORD), title.target)
+        assertEquals(AppCatalogue.ActionTarget("seasons", AppCatalogue.ActionSource.SELECTION), toolbar.target)
+        assertEquals(null, title.requiresSelection)
+        assertEquals(AppCatalogue.SelectionBounds(1, 1), toolbar.requiresSelection)
+        assertEquals("id", requireNotNull(title.submit).body.getValue("seasonId").path("fromRecord").asString())
+        assertEquals("id", requireNotNull(toolbar.submit).body.getValue("seasonId").path("fromSelection").asString())
+        assertEquals(title.fields, toolbar.fields)
+        assertEquals(AppCatalogue.Access.MANAGE_RESOURCES, title.access)
+    }
+
+    @Test
+    fun `a page action must target that page's resource`(@TempDir directory: Path) {
+        directory.resolve("layouts").createDirectories().resolve("single-column.yml")
+            .writeText("type: single-column\nregions: [main]\n")
+        val file = directory.resolve("apps.yml")
+        file.writeText(
+            """
+            tournup:
+              apps:
+                - id: custom
+                  title: Custom
+                  pages:
+                    - id: tournament
+                      label: Tournament
+                      layout: single-column
+                      recordRoute: { resource: tournaments }
+                      actions:
+                        - id: enrol
+                          label: Enrol players
+                          target: { resource: seasons, source: record }
+                          presentation: modal
+                          submit: { method: POST, link: enrol }
+                      links:
+                        enrol: { href: /api/tournament-manager/enrolments }
+                      regions: { main: [] }
+            """.trimIndent(),
+        )
+        val failure = assertFailsWith<IllegalArgumentException> {
+            AppCatalogueConfiguration().appCatalogue(FileSystemResource(file), mapper)
+        }
+        assertTrue(failure.message.orEmpty().contains("targets 'seasons' via RECORD but the host provides tournaments"))
     }
 
     @Test

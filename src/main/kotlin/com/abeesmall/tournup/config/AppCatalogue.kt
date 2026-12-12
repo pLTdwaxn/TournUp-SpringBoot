@@ -1,5 +1,7 @@
 package com.abeesmall.tournup.config
 
+import com.abeesmall.tournup.config.AppCatalogue.Action
+import com.abeesmall.tournup.config.AppCatalogue.ActionSource
 import com.abeesmall.tournup.validation.RESOURCE_SLUG_PATTERN
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -18,6 +20,12 @@ class AppCatalogueConfiguration {
     private val definitionName = Regex(RESOURCE_SLUG_PATTERN)
 
     private data class LayoutDefinition(val type: String, val regions: List<String>)
+    private data class ActionList(
+        val description: String,
+        val links: Set<String>,
+        val actions: ArrayNode,
+        val recordResource: String?,
+    )
 
     @Bean
     fun appCatalogue(
@@ -28,6 +36,13 @@ class AppCatalogueConfiguration {
         val catalogue = mapper.valueToTree<JsonNode>(definition)
         val pageLists = catalogue.path("apps").asSequence().map { it.path("pages") }.filterIsInstance<ArrayNode>().toList()
         source.resolveReferences(pageLists, "page", mapper)
+        for (list in pageLists) {
+            val pages = list.flatMap { page ->
+                val overrides = if (page is ObjectNode) recordPageOverrides(page) else emptyList()
+                listOf(page) + overrides
+            }
+            list.removeAll().addAll(pages)
+        }
         val pages = pageLists.flatten().filterIsInstance<ObjectNode>()
         val layouts = mutableMapOf<String, LayoutDefinition>()
         for (page in pages) {
@@ -49,25 +64,79 @@ class AppCatalogueConfiguration {
         }
 
         val regions = pages.flatMap { it.path("regions") }.filterIsInstance<ArrayNode>()
-        source.resolveReferences(regions, "component", mapper, overridableFields = setOf("props", "links"))
-        source.resolveToolbarActions(regions.flatten(), mapper)
-        return mapper.treeToValue(catalogue, AppCatalogue::class.java)
+        source.resolveReferences(
+            regions, "component", mapper,
+            overridableFields = setOf("props", "links"),
+            textOverrides = setOf("resource"),
+            listOverrides = setOf("actions"),
+        )
+        val actionLists = pages.mapNotNull { page ->
+            actionList(
+                page, "Page '${page.path("id").asString()}'", page.get("actions"),
+                recordResource = page.path("recordRoute").get("resource")?.takeIf(JsonNode::isString)?.asString(),
+            )
+        } + regions.flatten().mapNotNull { component ->
+            val description = "Component '${component.path("type").asString()}'"
+            val actions = component.get("actions")
+            val toolbarActions = component.path("props").get("toolbarActions")
+            require(actions == null || toolbarActions == null) { "$description declares both actions and toolbarActions" }
+            actionList(component, description, actions ?: toolbarActions)
+        }
+        source.resolveActions(actionLists, mapper)
+        return mapper.treeToValue(catalogue, AppCatalogue::class.java).also(::validateActionTargets)
     }
 
-    private fun Resource.resolveToolbarActions(components: List<JsonNode>, mapper: JsonMapper) {
-        val toolbars = components.mapNotNull { component ->
-            val actions = component.path("props").get("toolbarActions") ?: return@mapNotNull null
-            require(actions is ArrayNode) { "Component '${component.path("type").asString()}' needs a toolbarActions list" }
-            component.path("links").propertyNames() to actions
+    private fun recordPageOverrides(page: ObjectNode): List<ObjectNode> {
+        val overrides = page.remove("resourceOverrides") ?: return emptyList()
+        val name = "Page '${page.path("id").asString()}'"
+        val route = page.path("recordRoute")
+        require(overrides is ObjectNode && route.isObject && !route.has("resource")) {
+            "$name needs a shared record route and a resourceOverrides object"
         }
+        return overrides.properties().map { (resource, definition) ->
+            val description = "$name override for '$resource'"
+            require(resource.isNotBlank() && definition is ObjectNode) { "$description needs a resource and an object" }
+            require(definition.propertyNames().all { it in setOf("id", "label", "regions", "links", "actions") }) {
+                "$description can override id, label, regions, links and actions"
+            }
+            val variant = page.deepCopy()
+            variant.withObjectProperty("recordRoute").put("resource", resource)
+            val id = definition.path("id")
+            require(id.isString && id.asString().isNotBlank()) { "$description needs a nonblank id" }
+            variant.set("id", id)
+            definition.get("label")?.let { label ->
+                require(label.isString && label.asString().isNotBlank()) { "$description needs a nonblank label" }
+                variant.set("label", label)
+            }
+            for (field in listOf("regions", "links")) {
+                val values = definition.get(field) ?: continue
+                require(values is ObjectNode) { "$description needs a $field object" }
+                variant.withObjectProperty(field).setAll(values)
+            }
+            definition.get("actions")?.let { additional ->
+                val actions = variant.get("actions") ?: variant.putArray("actions")
+                require(actions is ArrayNode && additional is ArrayNode) { "$description needs actions lists" }
+                actions.addAll(additional)
+            }
+            variant
+        }
+    }
+
+    private fun actionList(host: JsonNode, description: String, actions: JsonNode?, recordResource: String? = null): ActionList? {
+        if (actions == null) return null
+        require(actions is ArrayNode) { "$description needs an actions list" }
+        return ActionList(description, host.path("links").propertyNames().toSet(), actions, recordResource)
+    }
+
+    private fun Resource.resolveActions(lists: List<ActionList>, mapper: JsonMapper) {
         resolveReferences(
-            toolbars.map { it.second }, "action", mapper,
-            overridableFields = setOf("picker", "submit"),
-            textOverrides = setOf("id", "label"),
+            lists.map(ActionList::actions), "action", mapper,
+            overridableFields = setOf("picker", "submit", "target", "requiresSelection"),
+            textOverrides = setOf("id", "label", "access"),
         )
-        for ((links, actions) in toolbars) {
+        for ((description, links, actions, recordResource) in lists) {
             for (action in actions) {
-                require(action is ObjectNode) { "Toolbar action must be an object" }
+                require(action is ObjectNode) { "$description needs action objects" }
                 val id = action.path("id")
                 require(id.isString && id.asString().isNotBlank()) { "Toolbar action needs a nonblank ID" }
                 val picker = action.remove("picker")
@@ -80,9 +149,104 @@ class AppCatalogueConfiguration {
                     listOfNotNull(action.path("submit").get("link"))
                 for (reference in references) {
                     require(reference.isString && reference.asString() in links) {
-                        "Toolbar action '${id.asString()}' references unknown component link $reference"
+                        "Toolbar action '${id.asString()}' references unknown link $reference on $description"
                     }
                 }
+                // Association templates supply bounds for their selection placement.
+                val target = action.path("target")
+                val source = target.path("source")
+                if (source.isString && source.asString() in setOf("record", "collection")) {
+                    action.remove("requiresSelection")
+                }
+                if (recordResource != null && target is ObjectNode && !target.has("resource") &&
+                    source.isString && source.asString() == "record" && action.path("presentation").asString() == "record-editor") {
+                    target.put("resource", recordResource)
+                }
+            }
+        }
+    }
+
+    private fun validateActionTargets(catalogue: AppCatalogue) {
+        for (app in catalogue.apps) for (page in app.pages) {
+            val pageName = "Page '${app.id}/${page.id}'"
+            val record = page.recordRoute?.resource
+            require(page.resource == null || (page.resource.isNotBlank() && page.recordRoute == null)) {
+                "$pageName can only declare a collection resource on a collection page"
+            }
+            validateActions(pageName, page.actions, record, page.resource, genericRecord = page.recordRoute != null && record == null)
+            for (component in page.regions.values.flatten()) {
+                val name = "Component '${component.type}' on $pageName"
+                val collection = component.links["collection"]?.resource
+                require(component.resource == null || (component.resource.isNotBlank() &&
+                    (collection == null || component.resource == collection))) {
+                    "$name needs a resource that matches its collection link"
+                }
+                val selectionMode = (component.props["selection"] as? Map<*, *>)?.get("mode") as? String
+                validateActions(
+                    name, component.actions,
+                    record = if (collection == null) component.resource ?: record else null,
+                    collection = collection ?: component.resource,
+                    selectionMode = selectionMode,
+                )
+            }
+        }
+    }
+
+    private fun validateActions(
+        host: String,
+        actions: List<Action>,
+        record: String?,
+        collection: String?,
+        selectionMode: String? = null,
+        genericRecord: Boolean = false,
+    ) {
+        val ids = actions.map(Action::id)
+        require(ids.toSet().size == ids.size) { "$host needs unique action IDs" }
+        for (action in actions) {
+            val source = action.target.source
+            val resource = when (source) {
+                ActionSource.RECORD -> record
+                ActionSource.COLLECTION -> collection
+                ActionSource.SELECTION -> collection?.takeIf { selectionMode in setOf("single", "multiple") }
+            }
+            val description = "Action '${action.id}' on $host"
+            val recordEditor = action.presentation == "record-editor"
+            val usesRouteResource = genericRecord && recordEditor && source == ActionSource.RECORD && action.target.resource == null
+            require(usesRouteResource || (resource == action.target.resource && !resource.isNullOrBlank())) {
+                "$description targets '${action.target.resource}' via $source but the host provides ${resource ?: "no resource"}"
+            }
+            val bounds = action.requiresSelection
+            if (source == ActionSource.SELECTION) {
+                require(bounds != null && bounds.min >= 0 && bounds.max >= bounds.min &&
+                    (selectionMode != "single" || bounds.max <= 1)) {
+                    "$description needs valid selection bounds for mode '$selectionMode'"
+                }
+            }
+            require(action.label.isNotBlank()) { "$description needs a label" }
+            val submit = action.submit
+            if (recordEditor) {
+                require(source == ActionSource.RECORD && submit == null && action.fields.isEmpty()) {
+                    "$description needs a record target and uses the resource's edit form"
+                }
+                continue
+            }
+            require(action.presentation == "modal" && submit?.method == "POST") {
+                "$description needs a record editor or a POST modal submission"
+            }
+            val fieldIds = action.fields.map { it.path("id") }.filter(JsonNode::isString).map(JsonNode::asString)
+            require(fieldIds.size == action.fields.size && fieldIds.none(String::isBlank) && fieldIds.toSet().size == fieldIds.size) {
+                "$description needs unique, nonblank field IDs"
+            }
+            for ((name, binding) in submit.body) {
+                val sourceKey = binding.propertyNames().singleOrNull()
+                val value = sourceKey?.let { binding.get(it) }
+                val valid = value?.isString == true && when (sourceKey) {
+                    "fromRecord" -> source == ActionSource.RECORD && value.asString().isNotBlank()
+                    "fromSelection" -> source == ActionSource.SELECTION && bounds?.min == 1 && bounds.max == 1 && value.asString() == "id"
+                    "fromField" -> value.asString() in fieldIds
+                    else -> false
+                }
+                require(valid) { "$description has an invalid binding for '$name'" }
             }
         }
     }
@@ -93,6 +257,7 @@ class AppCatalogueConfiguration {
         mapper: JsonMapper,
         overridableFields: Set<String> = emptySet(),
         textOverrides: Set<String> = emptySet(),
+        listOverrides: Set<String> = emptySet(),
     ) {
         val definitions = mutableMapOf<String, Map<String, Any>>()
         for (list in lists) {
@@ -101,7 +266,7 @@ class AppCatalogueConfiguration {
                 val name = referenceName(kind, ref)
                 val description = "Reference '${kind}s/$name.yml'"
                 val fields = entry.propertyNames() - "ref"
-                val unsupported = fields - overridableFields - textOverrides
+                val unsupported = fields - overridableFields - textOverrides - listOverrides
                 require(unsupported.isEmpty()) { "$description cannot override fields $unsupported" }
                 val definition = definitions.getOrPut(name) { readDefinition("${kind}s", name) }
                 val resolved = mapper.valueToTree<ObjectNode>(definition)
@@ -111,6 +276,11 @@ class AppCatalogueConfiguration {
                         require(overrides.isString && overrides.asString().isNotBlank()) {
                             "$description must supply nonblank text for '$field'"
                         }
+                        resolved.set(field, overrides)
+                        continue
+                    }
+                    if (field in listOverrides) {
+                        require(overrides is ArrayNode) { "$description must supply a list for '$field'" }
                         resolved.set(field, overrides)
                         continue
                     }
@@ -167,6 +337,9 @@ class AppCatalogue(val apps: List<App>) {
         val labelDisplay: String = "show",
         @get:JsonInclude(JsonInclude.Include.NON_NULL) val labelFromRecord: String? = null,
         @get:JsonInclude(JsonInclude.Include.NON_NULL) val recordRoute: RecordRoute? = null,
+        @get:JsonInclude(JsonInclude.Include.NON_NULL) val resource: String? = null,
+        @get:JsonInclude(JsonInclude.Include.NON_EMPTY) val actions: List<Action> = emptyList(),
+        @get:JsonInclude(JsonInclude.Include.NON_EMPTY) val links: Map<String, Link> = emptyMap(),
         @get:JsonProperty(access = JsonProperty.Access.WRITE_ONLY) val access: Access = Access.AUTHENTICATED,
     )
 
@@ -180,7 +353,34 @@ class AppCatalogue(val apps: List<App>) {
         val type: String,
         val props: Map<String, Any?> = emptyMap(),
         val links: Map<String, Link> = emptyMap(),
+        @get:JsonInclude(JsonInclude.Include.NON_NULL) val resource: String? = null,
+        @get:JsonInclude(JsonInclude.Include.NON_EMPTY) val actions: List<Action> = emptyList(),
     )
+
+    data class Action(
+        val id: String,
+        val label: String,
+        val target: ActionTarget,
+        val presentation: String,
+        @get:JsonInclude(JsonInclude.Include.NON_NULL) val requiresSelection: SelectionBounds? = null,
+        val fields: List<JsonNode> = emptyList(),
+        @get:JsonInclude(JsonInclude.Include.NON_NULL) val submit: ActionSubmission? = null,
+        @get:JsonProperty(access = JsonProperty.Access.WRITE_ONLY) val access: Access = Access.AUTHENTICATED,
+    )
+
+    data class ActionTarget(
+        @get:JsonInclude(JsonInclude.Include.NON_NULL) val resource: String? = null,
+        val source: ActionSource,
+    )
+
+    enum class ActionSource {
+        @JsonProperty("record") RECORD,
+        @JsonProperty("collection") COLLECTION,
+        @JsonProperty("selection") SELECTION,
+    }
+
+    data class SelectionBounds(val min: Int, val max: Int)
+    data class ActionSubmission(val method: String, val link: String, val body: Map<String, JsonNode> = emptyMap())
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     data class Link(

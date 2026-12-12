@@ -3,7 +3,59 @@ label: Details
 labelFromRecord: name
 layout: main-and-side
 recordRoute: {}
+actions:
+  - ref: edit-record
 regions:
   main:
     - ref: record-fields
   side: []
+resourceOverrides:
+  tournaments:
+    id: tournament-detail
+    label: Tournament
+    regions:
+      main:
+        - ref: record-fields
+          props:
+            fieldGroups:
+              - id: overview
+                label: Overview
+                fields: [name, description]
+              - id: identifier
+                label: Identifier
+                fields: [slug]
+      side:
+        - ref: related-records
+          props:
+            label: Seasons
+            query:
+              nanoId: { fromRecord: nanoId }
+          links:
+            collection:
+              resource: seasons
+              search: by-tournament
+              sort: ["fromYear,asc", "name,asc", "nanoId,asc"]
+  seasons:
+    id: season-detail
+    label: Season
+    actions:
+      - ref: associate-many
+        id: enrol
+        label: Enrol players
+        access: manage-resources
+        target: { resource: seasons, source: record }
+        picker:
+          id: playerIds
+          label: Players
+          collectionLink: players
+        submit:
+          link: enrol
+          body:
+            seasonId: { fromRecord: id }
+            playerIds: { fromField: playerIds }
+    links:
+      players:
+        resource: players
+        sort: ["name,asc", "username,asc"]
+      enrol:
+        href: /api/tournament-manager/enrolments

@@ -37,4 +37,3 @@ tournup:
         - ref: ranking
         - ref: enrolment
         - ref: record-detail
-        - ref: tournament-detail

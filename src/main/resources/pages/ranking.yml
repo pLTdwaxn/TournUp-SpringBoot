@@ -1,6 +1,5 @@
 id: ranking
 label: Ranking
-labelDisplay: hide
 layout: single-column
 regions:
   main:

@@ -182,6 +182,46 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
     }
 
     @Test
+    fun `detail pages inherit a record editor for writers while readers can still view records`() {
+        val reader = principal.copy(authorities = setOf("ROLE_PLAYER"))
+        val writer = principal.copy(authorities = setOf("ROLE_TOURNAMENT_MANAGER"))
+        val writerApps = mvc.perform(get("/api/apps").with(manager(writer))).andExpect(status().isOk)
+            .andReturn().response.contentAsString
+        val readerApps = mvc.perform(get("/api/apps").with(manager(reader))).andExpect(status().isOk)
+            .andReturn().response.contentAsString
+        fun pages(response: String) = mapper.readTree(response).path("apps")
+            .single { it.path("id").asString() == "tournament-manager" }.path("pages")
+            .associateBy { it.path("id").asString() }
+
+        val writerPages = pages(writerApps)
+        val readerPages = pages(readerApps)
+        for (page in writerPages.values) {
+            val edits = page.path("actions").filter { it.path("id").asString() == "edit" }
+            val id = page.path("id").asString()
+            if (page.has("recordRoute")) {
+                val edit = edits.single()
+                assertEquals("record-editor", edit.path("presentation").asString())
+                assertEquals("record", edit.at("/target/source").asString())
+                assertEquals(page.at("/recordRoute/resource"), edit.at("/target/resource"))
+                assertTrue(!edit.has("submit"))
+                assertTrue(!readerPages.getValue(id).has("actions"))
+            } else {
+                assertTrue(edits.isEmpty(), "$id should only have its own page actions")
+            }
+        }
+        assertTrue(writerPages.getValue("season-detail").path("actions").any { it.path("id").asString() == "enrol" })
+
+        val record = tournament()
+        val path = "/api/data/tournaments/${record.path("id").asString()}"
+        mvc.perform(get(path).with(manager(reader))).andExpect(status().isOk)
+        val update = """{"description":"Updated"}"""
+        mvc.perform(patch(path).with(manager(reader)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(update))
+            .andExpect(status().isForbidden)
+        mvc.perform(patch(path).with(manager(writer)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(update))
+            .andExpect(status().isOk).andExpect(jsonPath("$.description").value("Updated"))
+    }
+
+    @Test
     fun `legacy CRUD form lookup and catalogue routes are retired`() {
         val tournament = tournament()
         val season = season(tournament)

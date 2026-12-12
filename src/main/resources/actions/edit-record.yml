@@ -1,0 +1,5 @@
+id: edit
+label: Edit
+presentation: record-editor
+access: manage-resources
+target: { source: record }

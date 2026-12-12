@@ -1,6 +1,5 @@
 id: enrolment
 label: Enrolment
-labelDisplay: hide
 layout: single-column
 access: manage-resources
 regions:
@@ -10,19 +9,21 @@ regions:
         view: table
         selection:
           mode: multiple
-        toolbarActions:
-          - ref: associate-many
-            id: enrol
-            label: Enrol players
-            picker:
-              id: playerIds
-              label: Players
-              collectionLink: players
-            submit:
-              link: enrol
-              body:
-                seasonId: { fromSelection: id }
-                playerIds: { fromField: playerIds }
+      actions:
+        - ref: associate-many
+          id: enrol
+          label: Enrol players
+          access: manage-resources
+          target: { resource: seasons, source: selection }
+          picker:
+            id: playerIds
+            label: Players
+            collectionLink: players
+          submit:
+            link: enrol
+            body:
+              seasonId: { fromSelection: id }
+              playerIds: { fromField: playerIds }
       links:
         collection:
           resource: seasons
