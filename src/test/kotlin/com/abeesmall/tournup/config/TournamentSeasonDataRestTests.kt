@@ -231,7 +231,7 @@ class TournamentSeasonDataRestTests : DataRestIntegrationTestSupport() {
             mvc.perform(get(path).with(manager())).andExpect(status().isNotFound)
         }
         mvc.perform(post("/api/seasons/").with(manager()).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
-            .andExpect(status().isNotFound)
+            .andExpect(status().isForbidden)
     }
 
     @Test

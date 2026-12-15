@@ -1,10 +1,7 @@
 package com.abeesmall.tournup.config
 
-import com.abeesmall.tournup.controller.club.CLUB_SETTINGS_PATH
 import com.abeesmall.tournup.model.ResourceIdentifiers
 import com.abeesmall.tournup.repository.PublicId
-import com.abeesmall.tournup.security.canManageClubSettings
-import com.abeesmall.tournup.security.resourceManagerRoles
 import jakarta.persistence.Column
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Modifier
@@ -20,7 +17,6 @@ import org.springframework.data.repository.support.Repositories
 import org.springframework.data.rest.core.annotation.RepositoryRestResource
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.core.annotation.Order
 import org.springframework.core.convert.converter.Converter
 import org.springframework.data.rest.core.config.RepositoryRestConfiguration
 import org.springframework.data.rest.core.mapping.RepositoryDetectionStrategy.RepositoryDetectionStrategies
@@ -30,15 +26,10 @@ import org.springframework.data.rest.core.mapping.ResourceType.ITEM
 import org.springframework.data.rest.webmvc.config.RepositoryRestConfigurer
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
-import org.springframework.security.authorization.AuthorizationDecision
-import org.springframework.security.authorization.AuthorizationManager
 import org.springframework.web.server.ResponseStatusException
-import org.springframework.security.config.annotation.web.builders.HttpSecurity
-import org.springframework.security.web.SecurityFilterChain
-import org.springframework.security.web.authentication.HttpStatusEntryPoint
-import org.springframework.security.web.access.intercept.RequestAuthorizationContext
-import org.springframework.security.web.context.SecurityContextRepository
 import org.springframework.web.servlet.config.annotation.CorsRegistry
+
+internal const val DATA_REST_BASE_PATH = "/api/data"
 
 internal fun Repositories.publicIdProperty(type: Class<*>): String? =
     getRepositoryInformationFor(type).orElse(null)?.repositoryInterface?.getAnnotation(PublicId::class.java)?.value
@@ -47,7 +38,7 @@ internal fun Repositories.publicIdProperty(type: Class<*>): String? =
 @Configuration(proxyBeanMethods = false)
 class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : RepositoryRestConfigurer {
     override fun configureRepositoryRestConfiguration(config: RepositoryRestConfiguration, cors: CorsRegistry) {
-        config.setBasePath("/api/data")
+        config.setBasePath(DATA_REST_BASE_PATH)
         config.setRepositoryDetectionStrategy(RepositoryDetectionStrategies.ANNOTATED)
         config.setDefaultPageSize(20)
         config.setMaxPageSize(100)
@@ -155,42 +146,5 @@ class DataRestConfiguration(private val beanFactory: ListableBeanFactory) : Repo
             "${entity.type.name}.${id.name} must accept the existing primary key during PUT or PATCH. " +
                 "Declare `${id.name}` as a `var` with a protected setter, or include it in the persistence constructor."
         }
-    }
-
-    @Bean
-    @Order(0)
-    fun dataRestSecurityFilterChain(
-        http: HttpSecurity,
-        securityContextRepository: SecurityContextRepository,
-        clubSettings: ClubSettingResources,
-    ): SecurityFilterChain {
-        val clubEntries = clubSettings.entries()
-        val clubPaths = listOf(CLUB_SETTINGS_PATH) + clubEntries.mapNotNull { it.settingsPath }
-        val clubRoutes = clubPaths.distinct().flatMap { listOf(it, "$it/**") }.toTypedArray()
-        val selectionRoutes = clubEntries.mapNotNull { it.selectionsPath }.distinct()
-            .flatMap { listOf(it, "$it/**") }.toTypedArray()
-        val clubAccess = AuthorizationManager<RequestAuthorizationContext> { authentication, _ ->
-            AuthorizationDecision(authentication.get().canManageClubSettings())
-        }
-        http.securityMatcher("/api/data", "/api/data/**", *clubRoutes, *selectionRoutes)
-        http.securityContext { it.securityContextRepository(securityContextRepository) }
-        http.authorizeHttpRequests { requests ->
-            requests.requestMatchers(*clubRoutes).access(clubAccess)
-            for (method in listOf(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS)) {
-                requests.requestMatchers(method, "/**").authenticated()
-            }
-            // An exported repository still needs to declare save/delete methods to expose writes.
-            for (method in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
-                if (selectionRoutes.isNotEmpty()) {
-                    requests.requestMatchers(method, *selectionRoutes).access(clubAccess)
-                }
-                requests.requestMatchers(method, "/**")
-                    .hasAnyRole(*resourceManagerRoles)
-            }
-            requests.anyRequest().denyAll()
-        }
-        http.exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
-        // CSRF remains enabled, using the existing login/session and CSRF endpoint.
-        return http.build()
     }
 }

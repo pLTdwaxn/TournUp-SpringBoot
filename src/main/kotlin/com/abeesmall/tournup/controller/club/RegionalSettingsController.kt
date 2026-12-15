@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.node.ObjectNode
 
-private const val REGIONAL_SETTINGS_PATH = "$CLUB_SETTINGS_PATH/regional"
+internal const val REGIONAL_SETTINGS_PATH = "$CLUB_SETTINGS_PATH/regional"
 
 @Configuration(proxyBeanMethods = false)
 class RegionalSettingsDiscovery {

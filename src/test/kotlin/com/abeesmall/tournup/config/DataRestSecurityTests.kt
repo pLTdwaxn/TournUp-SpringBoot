@@ -1,6 +1,8 @@
 package com.abeesmall.tournup.config
 
 import com.abeesmall.tournup.auth.AuthenticatedUser
+import com.abeesmall.tournup.controller.club.REGIONAL_SETTINGS_PATH
+import com.abeesmall.tournup.controller.sport.CLUB_SPORT_SETTINGS_PATH
 import com.abeesmall.tournup.security.SecurityConfiguration
 import java.util.UUID
 import org.junit.jupiter.api.BeforeEach
@@ -14,6 +16,9 @@ import org.springframework.context.annotation.Bean
 import org.springframework.boot.test.context.TestComponent
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Import
+import org.springframework.data.rest.core.Path
+import org.springframework.data.rest.core.mapping.ResourceMappings
+import org.springframework.data.rest.core.mapping.ResourceMetadata
 import org.springframework.http.HttpMethod
 import org.springframework.mock.web.MockHttpSession
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
@@ -76,7 +81,7 @@ class DataRestSecurityTests {
     @ValueSource(strings = ["SUPER_ADMIN", "CLUB_MANAGER", "TOURNAMENT_MANAGER"])
     fun `each manager role can write only with valid CSRF`(role: String) {
         for (method in writes) {
-            val path = "/api/data/examples/example-BCDF"
+            val path = if (method == HttpMethod.POST) "/api/data/examples" else "/api/data/examples/example-BCDF"
             mvc.perform(request(method, path).with(user("manager").roles(role)).with(csrf()))
                 .andExpect(status().isOk)
             mvc.perform(request(method, path).with(user("manager").roles(role)))
@@ -111,7 +116,7 @@ class DataRestSecurityTests {
 
     @Test
     fun `registered resource and settings paths enforce the same write policy`() {
-        for (path in listOf("/api/data/sports/pool", "/api/club/sports-probe")) {
+        for (path in listOf("/api/data/sports/pool", CLUB_SPORT_SETTINGS_PATH)) {
             mvc.perform(request(HttpMethod.PUT, path).with(user("manager").roles("TOURNAMENT_MANAGER")).with(csrf()))
                 .andExpect(status().isForbidden)
             mvc.perform(request(HttpMethod.PUT, path).with(user("manager").roles("CLUB_MANAGER")).with(csrf()))
@@ -120,31 +125,54 @@ class DataRestSecurityTests {
     }
 
     @Test
-    fun `repository rules do not replace the legacy security chain`() {
+    fun `custom reads keep their permissions while undeclared writes are denied`() {
         mvc.perform(request(HttpMethod.GET, "/api/health/")).andExpect(status().isOk)
-        mvc.perform(request(HttpMethod.POST, "/legacy-probe").with(user("reader").roles("PLAYER")).with(csrf()))
+        mvc.perform(request(HttpMethod.GET, "/custom-probe").with(user("reader").roles("PLAYER")))
             .andExpect(status().isOk)
+        for (role in listOf("PLAYER", "SUPER_ADMIN")) {
+            for (path in listOf("/custom-probe", "/api/data/custom-write", "/api/data/private-examples", "/api/club/settings/custom-write")) {
+                for (method in writes) {
+                    mvc.perform(request(method, path).with(user("tester").roles(role)).with(csrf()))
+                        .andExpect(status().isForbidden)
+                }
+            }
+        }
+        mvc.perform(request(HttpMethod.PATCH, CLUB_SPORT_SETTINGS_PATH).with(user("manager").roles("CLUB_MANAGER")).with(csrf()))
+            .andExpect(status().isForbidden)
+        mvc.perform(request(HttpMethod.PUT, REGIONAL_SETTINGS_PATH).with(user("manager").roles("CLUB_MANAGER")).with(csrf()))
+            .andExpect(status().isForbidden)
     }
 
     @TestConfiguration(proxyBeanMethods = false)
     @EnableWebMvc
     @EnableWebSecurity
-    @Import(DataRestConfiguration::class, SecurityConfiguration::class)
+    @Import(SecurityConfiguration::class)
     class WebConfiguration {
         @Bean fun probeController() = ProbeController()
 
         @Bean
         fun clubSettingResources(): ClubSettingResources = mock(ClubSettingResources::class.java).also {
             whenever(it.entries()).thenReturn(listOf(
-                ClubSettingResources.Entry("sports", "/api/data/sports", null, "/api/club/sports-probe"),
+                ClubSettingResources.Entry("sports", "/api/data/sports", null, CLUB_SPORT_SETTINGS_PATH),
             ))
+        }
+
+        @Bean
+        fun resourceMappings(): ResourceMappings = mock(ResourceMappings::class.java).also { mappings ->
+            val resources = listOf("examples", "sports", "private-examples").map { path ->
+                mock(ResourceMetadata::class.java).also {
+                    whenever(it.path).thenReturn(Path(path))
+                    whenever(it.isExported).thenReturn(path != "private-examples")
+                }
+            }
+            whenever(mappings.iterator()).thenAnswer { resources.iterator() }
         }
     }
 
     @RestController
     @TestComponent
     class ProbeController {
-        @RequestMapping("/api/data", "/api/data/{*path}", "/api/club/sports-probe", "/api/health/", "/legacy-probe")
+        @RequestMapping("/api/data", "/api/data/{*path}", "/api/club/settings/{section}", "/api/health/", "/custom-probe")
         fun probe(authentication: Authentication?) =
             mapOf("tenantId" to (authentication?.principal as? AuthenticatedUser)?.tenantId?.toString())
     }

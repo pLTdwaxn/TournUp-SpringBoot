@@ -19,13 +19,17 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito.any
+import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when` as whenever
-import org.springframework.beans.factory.support.DefaultListableBeanFactory
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.data.repository.support.RepositoryInvoker
 import org.springframework.data.repository.support.RepositoryInvokerFactory
+import org.springframework.beans.factory.support.DefaultListableBeanFactory
 import org.springframework.data.repository.support.Repositories
 import org.springframework.data.rest.core.Path
 import org.springframework.data.rest.core.config.RepositoryRestConfiguration
@@ -43,20 +47,28 @@ class DataRestWritesTests {
     private val entities = mock(EntityManagerFactory::class.java)
     private val mappings = mock(ResourceMappings::class.java)
     private val metadata = mock(ResourceMetadata::class.java)
+    private val rest = mock(RepositoryRestConfiguration::class.java)
     private val invokers = mock(RepositoryInvokerFactory::class.java)
     private val invoker = mock(RepositoryInvoker::class.java)
     private val original = ExampleResource().apply { parent = ExampleParent(); compositeParent = ExampleParent() }
+    private lateinit var resources: DataRestResourceMetadata
     private lateinit var writes: DataRestWrites
 
     @BeforeEach
     @Suppress("UNCHECKED_CAST")
     fun setup() {
         beans.addRepository(ExampleRepository::class.java, ExampleResource::class.java)
-        beans.registerSingleton("mappings", mappings)
+        beans.registerSingleton("repositories", Repositories(beans))
         beans.registerSingleton("invokers", invokers)
-        whenever(mappings.getMetadataFor(ExampleResource::class.java)).thenReturn(metadata)
+        whenever(mappings.iterator()).thenAnswer { listOf(metadata).iterator() }
         whenever(metadata.isExported).thenReturn(true)
         whenever(metadata.path).thenReturn(Path("examples"))
+        whenever(metadata.domainType).thenReturn(ExampleResource::class.java)
+        val parents = mock(ResourceMetadata::class.java)
+        whenever(parents.isExported).thenReturn(true)
+        whenever(parents.path).thenReturn(Path("parents"))
+        whenever(mappings.getMetadataFor(ExampleParent::class.java)).thenReturn(parents)
+        whenever(rest.isLookupType(ExampleParent::class.java)).thenReturn(true)
         whenever(invokers.getInvokerFor(ExampleResource::class.java)).thenReturn(invoker)
         whenever(invoker.invokeFindById<Any>("example-BCDF")).thenReturn(Optional.of(original))
         val metamodel = mock(Metamodel::class.java)
@@ -83,8 +95,24 @@ class DataRestWritesTests {
         val persistence = mock(PersistenceUnitUtil::class.java)
         whenever(entities.persistenceUnitUtil).thenReturn(persistence)
         doAnswer { (it.arguments[0] as ExampleParent).id }.`when`(persistence).getIdentifier(any())
-        writes = DataRestWrites(beans, entities, beans.getBeanProvider(ResourceMappings::class.java),
-            beans.getBeanProvider(RepositoryInvokerFactory::class.java))
+        loadMetadata()
+        writes = DataRestWrites(
+            entities,
+            object : ObjectProvider<DataRestResourceMetadata> {
+                override fun getObject(): DataRestResourceMetadata = resources
+            },
+            beans.getBeanProvider(Repositories::class.java),
+            beans.getBeanProvider(RepositoryInvokerFactory::class.java),
+        )
+    }
+
+    private fun loadMetadata() {
+        Validation.buildDefaultValidatorFactory().use { factory ->
+            resources = DataRestResourceMetadata(
+                entities, mappings, rest, JsonMapper.builder().build(), factory.validator, beans.getBean(Repositories::class.java),
+            )
+        }
+        clearInvocations(entities)
     }
 
     @AfterEach
@@ -120,27 +148,17 @@ class DataRestWritesTests {
 
     @Test
     fun `a required parent with an updatable join is advertised as editable and can change`() {
-        val parents = mock(ResourceMetadata::class.java)
-        whenever(parents.isExported).thenReturn(true)
-        whenever(parents.path).thenReturn(Path("parents"))
-        whenever(metadata.domainType).thenReturn(ExampleResource::class.java)
-        whenever(mappings.getMetadataFor(ExampleParent::class.java)).thenReturn(parents)
-        whenever(mappings.iterator()).thenAnswer { listOf(metadata).iterator() }
-        val config = mock(RepositoryRestConfiguration::class.java)
-        whenever(config.isLookupType(ExampleParent::class.java)).thenReturn(true)
-        Validation.buildDefaultValidatorFactory().use { factory ->
-            val schema = assertNotNull(
-                DataRestWriteSchema(entities, mappings, config, JsonMapper.builder().build(), factory.validator, Repositories(beans))
-                    .schema("examples").body,
-            )
-            assertTrue(schema.relationships.getValue("movableParent").create.required)
-            assertTrue(schema.relationships.getValue("movableParent").edit.writable)
-            assertFalse(schema.relationships.getValue("parent").edit.writable)
-        }
+        val schema = assertNotNull(DataRestWriteSchema(resources).schema("examples").body)
+        assertTrue(schema.relationships.getValue("movableParent").create.required)
+        assertTrue(schema.relationships.getValue("movableParent").edit.writable)
+        assertFalse(schema.relationships.getValue("parent").edit.writable)
         original.movableParent = ExampleParent()
         snapshot()
         original.movableParent = ExampleParent()
         writes.checkImmutableFields(original)
+        original.parent = ExampleParent()
+        assertEquals(setOf("parent"), assertFailsWith<DataRestFieldException> { writes.checkImmutableFields(original) }.errors.keys)
+        verify(entities, never()).metamodel
     }
 
     @Test
@@ -177,9 +195,11 @@ class DataRestWritesTests {
     @Test
     fun `private resources and missing records are not snapshotted`() {
         whenever(metadata.isExported).thenReturn(false)
+        loadMetadata()
         snapshot()
         verifyNoInteractions(invokers, entities)
         whenever(metadata.isExported).thenReturn(true)
+        loadMetadata()
         whenever(invoker.invokeFindById<Any>("example-BCDF")).thenReturn(Optional.empty())
         snapshot()
         original.nanoId = "GHJK"

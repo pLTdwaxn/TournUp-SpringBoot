@@ -1,7 +1,7 @@
 package com.abeesmall.tournup.controller.club
 
 import com.abeesmall.tournup.config.ClubSettingResources
-import com.abeesmall.tournup.config.DataRestWriteSchema
+import com.abeesmall.tournup.config.DataRestResourceMetadata.Relationship
 import com.abeesmall.tournup.security.canManageClubSettings
 import com.fasterxml.jackson.annotation.JsonInclude
 import jakarta.servlet.http.HttpServletRequest
@@ -34,7 +34,7 @@ class ClubSettingsController(private val resources: ClubSettingResources, forms:
     data class WriteSchema(
         val href: String,
         val method: String,
-        val relationships: Map<String, DataRestWriteSchema.Relationship> = emptyMap(),
+        val relationships: Map<String, Relationship> = emptyMap(),
         val requiresNanoId: Boolean = false,
     )
 

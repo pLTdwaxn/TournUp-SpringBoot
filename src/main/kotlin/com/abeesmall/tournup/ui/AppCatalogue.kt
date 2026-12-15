@@ -1,7 +1,13 @@
-package com.abeesmall.tournup.config
+package com.abeesmall.tournup.ui
 
-import com.abeesmall.tournup.config.AppCatalogue.Action
-import com.abeesmall.tournup.config.AppCatalogue.ActionSource
+import com.abeesmall.tournup.config.ClubSettingResources
+import com.abeesmall.tournup.controller.club.ClubSettingsForm
+import com.abeesmall.tournup.ui.AppCatalogue.Access
+import com.abeesmall.tournup.ui.AppCatalogue.Action
+import com.abeesmall.tournup.ui.AppCatalogue.ActionSource
+import com.abeesmall.tournup.ui.AppCatalogue.App
+import com.abeesmall.tournup.ui.AppCatalogue.Component
+import com.abeesmall.tournup.ui.AppCatalogue.Link
 import com.abeesmall.tournup.validation.RESOURCE_SLUG_PATTERN
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -10,6 +16,10 @@ import org.springframework.beans.factory.config.YamlMapFactoryBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.io.Resource
+import org.springframework.data.rest.core.config.RepositoryRestConfiguration
+import org.springframework.data.rest.core.mapping.ResourceMappings
+import org.springframework.hateoas.LinkRelation
+import org.springframework.web.util.UriComponentsBuilder
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ArrayNode
@@ -31,7 +41,69 @@ class AppCatalogueConfiguration {
     fun appCatalogue(
         @Value("\${TOURNUP_APP_CATALOGUE:classpath:apps.yml}") source: Resource,
         mapper: JsonMapper,
+        settings: ClubSettingResources,
+        rest: RepositoryRestConfiguration,
+        mappings: ResourceMappings,
+        forms: List<ClubSettingsForm>,
     ): AppCatalogue {
+        val catalogue = load(source, mapper)
+        val resourcesHref = rest.basePath.toString()
+        val settingsSections = forms.map(ClubSettingsForm::section).toSet()
+        val settingsPaths = settings.entries().filter { it.section in settingsSections }.mapNotNull { entry ->
+            entry.settingsPath?.let { entry.section to it }
+        }.toMap()
+        val resources = mappings.asSequence().filter { it.isExported }.associateBy { it.rel.value() }
+
+        fun resolveLink(app: App, name: String, link: Link): Link {
+            val description = "Link '$name' in app '${app.id}'"
+            val sources = listOf(link.href != null, link.resource != null, link.clubSettingsSection != null, link.resourceIndex)
+            require(sources.count { it } == 1) { "$description needs exactly one link source" }
+            require(link.sort.isEmpty() || link.resource != null) { "$description needs a resource to specify sort order" }
+            require(link.search == null || link.resource != null) { "$description needs a resource to specify a search" }
+            val href = when {
+                link.href != null -> {
+                    require(link.href == "/api" || link.href.startsWith("/api/")) { "$description needs a local /api path" }
+                    link.href
+                }
+                link.resource != null -> {
+                    val resource = requireNotNull(resources[link.resource]) {
+                        "$description references unknown resource '${link.resource}'"
+                    }
+                    val searchPath = link.search?.let { searchName ->
+                        val searches = resource.searchResourceMappings
+                        val search = requireNotNull(searches.getExportedMethodMappingForRel(LinkRelation.of(searchName))) {
+                            "$description references unknown search '$searchName' on '${link.resource}'"
+                        }
+                        "${searches.path}${search.path}"
+                    }.orEmpty()
+                    UriComponentsBuilder.fromPath("$resourcesHref${resource.path}$searchPath").apply {
+                        link.sort.forEach { queryParam("sort", it) }
+                    }.build().encode().toUriString()
+                }
+                link.clubSettingsSection != null -> {
+                    require(app.access == Access.MANAGE_CLUB_SETTINGS) { "$description needs the manage-club-settings access policy" }
+                    requireNotNull(settingsPaths[link.clubSettingsSection]) {
+                        "$description references unavailable club settings section '${link.clubSettingsSection}'"
+                    }
+                }
+                else -> resourcesHref
+            }
+            return link.copy(href = href)
+        }
+
+        return AppCatalogue(catalogue.apps.map { app ->
+            for (page in app.pages) {
+                val declared = listOfNotNull(page.recordRoute?.resource, page.resource) +
+                    page.regions.values.flatten().mapNotNull(Component::resource)
+                for (resource in declared) {
+                    require(resource in resources) { "Page '${app.id}/${page.id}' references unknown resource '$resource'" }
+                }
+            }
+            app.mapLinks { name, link -> resolveLink(app, name, link) }
+        })
+    }
+
+    internal fun load(source: Resource, mapper: JsonMapper): AppCatalogue {
         val definition = requireNotNull(source.readYaml()["tournup"]) { "Missing 'tournup' in ${source.description}" }
         val catalogue = mapper.valueToTree<JsonNode>(definition)
         val pageLists = catalogue.path("apps").asSequence().map { it.path("pages") }.filterIsInstance<ArrayNode>().toList()
@@ -419,3 +491,16 @@ class AppCatalogue(val apps: List<App>) {
         require(ids.none(String::isBlank) && ids.toSet().size == ids.size) { "$description needs unique, nonblank IDs" }
     }
 }
+
+internal fun App.mapLinks(transform: (String, Link) -> Link): App = copy(
+    pages = pages.map { page ->
+        page.copy(
+            links = page.links.mapValues { (name, link) -> transform(name, link) },
+            regions = page.regions.mapValues { (_, components) ->
+                components.map { component ->
+                    component.copy(links = component.links.mapValues { (name, link) -> transform(name, link) })
+                }
+            },
+        )
+    },
+)

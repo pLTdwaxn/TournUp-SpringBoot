@@ -10,8 +10,9 @@ Domain code is organised by responsibility, then by resource.
 
 | Directory | Responsibility |
 | --- | --- |
-| `config/` | Spring Data REST configuration and write handling, app catalogue loading, and settings discovery |
+| `config/` | Spring Data REST configuration and write handling, plus settings discovery |
 | `controller/` | API and app discovery, plus specialised HTTP endpoints |
+| `ui/` | App catalogue loading, manifest validation, and startup link resolution |
 | `service/` | Transactional domain operations |
 | `model/` | JPA entities, persistence invariants, and public identifiers |
 | `repository/` | Persistence queries and repository API exposure |
