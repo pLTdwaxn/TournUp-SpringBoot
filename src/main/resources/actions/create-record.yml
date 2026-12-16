@@ -1,0 +1,4 @@
+id: create
+label: Create
+presentation: record-creator
+target: { source: collection }

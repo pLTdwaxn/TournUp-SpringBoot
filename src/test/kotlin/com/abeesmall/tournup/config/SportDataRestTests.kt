@@ -5,6 +5,8 @@ import com.zaxxer.hikari.HikariDataSource
 import java.net.URI
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when` as whenever
@@ -27,6 +29,27 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 @TestPropertySource(properties = ["TOURNUP_SPORT_CATALOGUE=classpath:test-sports.yml"])
 class SportDataRestTests : DataRestIntegrationTestSupport() {
+    @Test
+    fun `data viewer advertises create on collections the caller can write`() {
+        fun createActions(role: String) = mapper.readTree(
+            mvc.perform(get("/api/apps").with(manager(principal.copy(authorities = setOf("ROLE_$role")))))
+                .andExpect(status().isOk).andReturn().response.contentAsString,
+        ).path("apps").single { it.path("id").asString() == "tournament-manager" }
+            .path("pages").single { it.path("id").asString() == "data-viewer" }
+            .at("/regions/main/0/actions").associateBy { it.at("/target/resource").asString() }
+
+        assertTrue(createActions("PLAYER").isEmpty())
+        val tournamentManager = createActions("TOURNAMENT_MANAGER")
+        assertFalse("sports" in tournamentManager)
+        val matches = tournamentManager.getValue("matches")
+        assertEquals("create-matches", matches.path("id").asString())
+        assertEquals("Create", matches.path("label").asString())
+        assertEquals("record-creator", matches.path("presentation").asString())
+        assertEquals("collection", matches.at("/target/source").asString())
+        assertFalse(matches.has("submit"))
+        assertTrue("sports" in createActions("CLUB_MANAGER"))
+    }
+
     @Test
     fun `the API root links to club settings only for authorized users`() {
         mvc.perform(get("/api")).andExpect(status().isUnauthorized)

@@ -18,12 +18,16 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.core.io.Resource
 import org.springframework.data.rest.core.config.RepositoryRestConfiguration
 import org.springframework.data.rest.core.mapping.ResourceMappings
+import org.springframework.data.rest.core.mapping.ResourceType.COLLECTION
 import org.springframework.hateoas.LinkRelation
+import org.springframework.http.HttpMethod
 import org.springframework.web.util.UriComponentsBuilder
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ArrayNode
 import tools.jackson.databind.node.ObjectNode
+
+private const val RECORD_CREATOR = "record-creator"
 
 @Configuration(proxyBeanMethods = false)
 class AppCatalogueConfiguration {
@@ -49,10 +53,31 @@ class AppCatalogueConfiguration {
         val catalogue = load(source, mapper)
         val resourcesHref = rest.basePath.toString()
         val settingsSections = forms.map(ClubSettingsForm::section).toSet()
-        val settingsPaths = settings.entries().filter { it.section in settingsSections }.mapNotNull { entry ->
+        val settingsEntries = settings.entries()
+        val settingsPaths = settingsEntries.filter { it.section in settingsSections }.mapNotNull { entry ->
             entry.settingsPath?.let { entry.section to it }
         }.toMap()
         val resources = mappings.asSequence().filter { it.isExported }.associateBy { it.rel.value() }
+        val clubSelections = settingsEntries.mapNotNull { it.selectionsPath }.toSet()
+        val createAccess = resources.toSortedMap().filterValues { resource ->
+            HttpMethod.POST in resource.supportedHttpMethods.getMethodsFor(COLLECTION)
+        }.mapValues { (_, resource) ->
+            if ("$resourcesHref${resource.path}" in clubSelections) Access.MANAGE_CLUB_SETTINGS else Access.MANAGE_RESOURCES
+        }
+
+        fun resolveCreateActions(actions: List<Action>): List<Action> = actions.flatMap { action ->
+            if (action.presentation != RECORD_CREATOR) return@flatMap listOf(action)
+            val target = action.target.resource
+            val collections = if (target == null) createAccess.keys else listOf(target)
+            collections.mapNotNull { resource ->
+                val access = createAccess[resource] ?: return@mapNotNull null
+                action.copy(
+                    id = if (target == null) "${action.id}-$resource" else action.id,
+                    target = action.target.copy(resource = resource),
+                    access = if (action.access == Access.MANAGE_CLUB_SETTINGS) action.access else access,
+                )
+            }
+        }
 
         fun resolveLink(app: App, name: String, link: Link): Link {
             val description = "Link '$name' in app '${app.id}'"
@@ -92,14 +117,20 @@ class AppCatalogueConfiguration {
         }
 
         return AppCatalogue(catalogue.apps.map { app ->
-            for (page in app.pages) {
+            val pages = app.pages.map { page ->
                 val declared = listOfNotNull(page.recordRoute?.resource, page.resource) +
                     page.regions.values.flatten().mapNotNull(Component::resource)
                 for (resource in declared) {
                     require(resource in resources) { "Page '${app.id}/${page.id}' references unknown resource '$resource'" }
                 }
+                page.copy(
+                    actions = resolveCreateActions(page.actions),
+                    regions = page.regions.mapValues { (_, components) ->
+                        components.map { component -> component.copy(actions = resolveCreateActions(component.actions)) }
+                    },
+                )
             }
-            app.mapLinks { name, link -> resolveLink(app, name, link) }
+            app.copy(pages = pages).mapLinks { name, link -> resolveLink(app, name, link) }
         })
     }
 
@@ -255,6 +286,7 @@ class AppCatalogueConfiguration {
                     record = if (collection == null) component.resource ?: record else null,
                     collection = collection ?: component.resource,
                     selectionMode = selectionMode,
+                    resourceIndex = component.links.values.any(Link::resourceIndex),
                 )
             }
         }
@@ -267,6 +299,7 @@ class AppCatalogueConfiguration {
         collection: String?,
         selectionMode: String? = null,
         genericRecord: Boolean = false,
+        resourceIndex: Boolean = false,
     ) {
         val ids = actions.map(Action::id)
         require(ids.toSet().size == ids.size) { "$host needs unique action IDs" }
@@ -279,8 +312,10 @@ class AppCatalogueConfiguration {
             }
             val description = "Action '${action.id}' on $host"
             val recordEditor = action.presentation == "record-editor"
+            val recordCreator = action.presentation == RECORD_CREATOR
             val usesRouteResource = genericRecord && recordEditor && source == ActionSource.RECORD && action.target.resource == null
-            require(usesRouteResource || (resource == action.target.resource && !resource.isNullOrBlank())) {
+            val usesSelectedCollection = resourceIndex && recordCreator && source == ActionSource.COLLECTION && action.target.resource == null
+            require(usesRouteResource || usesSelectedCollection || (resource == action.target.resource && !resource.isNullOrBlank())) {
                 "$description targets '${action.target.resource}' via $source but the host provides ${resource ?: "no resource"}"
             }
             val bounds = action.requiresSelection
@@ -292,14 +327,15 @@ class AppCatalogueConfiguration {
             }
             require(action.label.isNotBlank()) { "$description needs a label" }
             val submit = action.submit
-            if (recordEditor) {
-                require(source == ActionSource.RECORD && submit == null && action.fields.isEmpty()) {
-                    "$description needs a record target and uses the resource's edit form"
+            if (recordEditor || recordCreator) {
+                val formSource = if (recordEditor) ActionSource.RECORD else ActionSource.COLLECTION
+                require(source == formSource && submit == null && action.fields.isEmpty()) {
+                    "$description needs a $formSource target and uses the resource's form"
                 }
                 continue
             }
             require(action.presentation == "modal" && submit?.method == "POST") {
-                "$description needs a record editor or a POST modal submission"
+                "$description needs a resource form or a POST modal submission"
             }
             val fieldIds = action.fields.map { it.path("id") }.filter(JsonNode::isString).map(JsonNode::asString)
             require(fieldIds.size == action.fields.size && fieldIds.none(String::isBlank) && fieldIds.toSet().size == fieldIds.size) {

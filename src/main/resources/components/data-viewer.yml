@@ -1,4 +1,6 @@
 type: data-viewer
+actions:
+  - ref: create-record
 links:
   resources:
     resourceIndex: true
